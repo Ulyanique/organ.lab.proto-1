@@ -50,6 +50,32 @@ describe("ScaleRuntimeNode", () => {
     void before;
   });
 
+  it("arc=0 pins intensity to neutral; arc>0 lets it wander within [0.05, 1]", () => {
+    const eng = makeStubEngine(9);
+    const node = createNode("scale", 0, 0, "s");
+    node.params = { ...node.params, arc: 0 };
+    const rt = new ScaleRuntimeNode(eng, node);
+    rt.nextArc = 0;
+    for (let t = 10; t <= 200; t += 10) {
+      eng.fakeCtx.currentTime = t;
+      rt.tick();
+    }
+    expect(rt.intensity).toBeCloseTo(0.55);
+
+    const eng2 = makeStubEngine(9);
+    const node2 = createNode("scale", 0, 0, "s");
+    node2.params = { ...node2.params, arc: 1 };
+    const rt2 = new ScaleRuntimeNode(eng2, node2);
+    rt2.nextArc = 0;
+    for (let t = 10; t <= 400; t += 10) {
+      eng2.fakeCtx.currentTime = t;
+      rt2.tick();
+      expect(rt2.intensity).toBeGreaterThanOrEqual(0.05);
+      expect(rt2.intensity).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(rt2.intensity - 0.55)).toBeGreaterThan(0.02);
+  });
+
   it("does not drift before nextDrift", () => {
     const eng = makeStubEngine();
     const node = createNode("scale", 0, 0, "s");

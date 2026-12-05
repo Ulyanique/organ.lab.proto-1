@@ -41,7 +41,10 @@ export class PedalRuntimeNode extends BaseRuntimeNode {
           {
             midi,
             dur: len * 1.3 + 1,
-            vel: num(p, "level") * rnd(this.eng.rng, 0.85, 1.1),
+            vel:
+              num(p, "level") *
+              rnd(this.eng.rng, 0.85, 1.1) *
+              (0.75 + 0.4 * sc.intensity),
           },
           t + i * rnd(this.eng.rng, 0.5, 2),
         ),

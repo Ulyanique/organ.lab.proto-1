@@ -40,10 +40,11 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
     while (this.next < until) {
       const t = this.next;
       const p = this.params;
+      const pos = this.phrasePos;
       const deg = nextChordInForm(
         this.deg,
         this.first,
-        this.phrasePos,
+        pos,
         num(p, "form"),
         this.eng.rng,
       );
@@ -57,15 +58,21 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
       const notes = degs.map((d) => sc.midi(d + base));
       const spread = num(p, "spread");
       const level = num(p, "level");
+      const arcVel = 0.7 + 0.45 * sc.intensity;
       notes.forEach((midi, i) => {
         this.eng.emit(
           this.node.id,
-          { midi, dur: len * 1.1 + 1, vel: level * rnd(this.eng.rng, 0.8, 1.2) },
+          {
+            midi,
+            dur: len * 1.1 + 1,
+            vel: level * rnd(this.eng.rng, 0.8, 1.2) * arcVel,
+          },
           t + (i === 0 ? 0 : spread * rnd(this.eng.rng, 0.3, 1) * i),
         );
       });
       this.eng.at(t, () => {
         sc.chordDeg = deg;
+        sc.phrasePos = pos;
       });
       this.eng.notify(
         this.node.id,

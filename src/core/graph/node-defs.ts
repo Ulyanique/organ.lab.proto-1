@@ -51,6 +51,7 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
         "phrygian",
       ),
       r("drift", "ДРЕЙФ", 0, 1, 0.05, 0.35),
+      r("arc", "ДУГА", 0, 1, 0.05, 0.5),
     ],
   },
   chords: {

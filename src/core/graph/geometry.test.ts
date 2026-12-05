@@ -5,10 +5,10 @@ import { NODE_W, nodeHeight, outPos, inPos } from "./layout";
 
 describe("layout", () => {
   it("computes node height from the definition", () => {
-    const scale = createNode("scale", 0, 0, "s"); // 3 params
+    const scale = createNode("scale", 0, 0, "s"); // 4 params
     const output = createNode("output", 0, 0, "o"); // 1 param + scope
-    expect(nodeHeight(scale)).toBeLessThan(nodeHeight(output));
-    expect(nodeHeight(output)).toBe(nodeHeight(scale) - 2 * 22 + 54);
+    expect(nodeHeight(scale)).toBeGreaterThan(nodeHeight(output));
+    expect(nodeHeight(output)).toBe(nodeHeight(scale) - 3 * 22 + 54);
   });
 
   it("places ports on the header row", () => {

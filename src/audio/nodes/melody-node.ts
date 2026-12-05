@@ -20,6 +20,7 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
   motifSteps: number[] = [];
   motifIdx = 0;
   motifAnchor = 4;
+  lastPhrasePos = -1;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -77,6 +78,14 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       const p = this.params;
       const pace = num(p, "pace");
       this.count++;
+      // Cadence breath: when the chord phrase wraps (7→0), end the
+      // melodic phrase too and start a fresh (or mutated) motif.
+      let breath = false;
+      if (this.lastPhrasePos >= 0 && sc.phrasePos < this.lastPhrasePos) {
+        breath = true;
+        this.refreshMotif(sc.chordDeg);
+      }
+      this.lastPhrasePos = sc.phrasePos;
       if (this.eng.rng() >= num(p, "rest")) {
         if (this.motifSteps.length === 0) this.refreshMotif(sc.chordDeg);
         const pos = this.pickWithMotif(sc.chordDeg);
@@ -86,13 +95,15 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
           {
             midi,
             dur: pace * num(p, "hold") * rnd(this.eng.rng, 0.8, 1.4),
-            vel: num(p, "level") * rnd(this.eng.rng, 0.7, 1.2),
+            vel:
+              num(p, "level") * rnd(this.eng.rng, 0.7, 1.2) * (0.6 + 0.6 * sc.intensity),
           },
           t,
         );
         this.eng.notify(this.node.id, noteName(midi), t);
       }
-      let gap = pace * rnd(this.eng.rng, 0.55, 1.45);
+      let gap = pace * rnd(this.eng.rng, 0.55, 1.45) * (1.2 - 0.55 * sc.intensity);
+      if (breath) gap += pace * rnd(this.eng.rng, 1.5, 3.5);
       if (this.count % this.phrase === 0) {
         gap += pace * rnd(this.eng.rng, 1.5, 4);
         this.phrase = 4 + Math.floor(this.eng.rng() * 6);

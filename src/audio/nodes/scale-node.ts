@@ -23,12 +23,20 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
   iv: readonly number[] = SCALES[DEFAULT_SCALE_KEY]?.iv ?? [];
   modeKey: string = DEFAULT_SCALE_KEY;
   chordDeg = 0;
+  phrasePos = 0;
+  intensity = 0.55;
   drift = 0;
   nextDrift: number;
+  arcTarget = 0.55;
+  arcDepth = 0.5;
+  nextArc: number;
+  lastTickAt: number;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
     this.nextDrift = this.ctx.currentTime + rnd(this.eng.rng, 25, 50);
+    this.nextArc = this.ctx.currentTime + rnd(this.eng.rng, 40, 80);
+    this.lastTickAt = this.ctx.currentTime;
     this.update(node.params);
   }
 
@@ -57,11 +65,23 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
     this.modeKey = SCALES[mode] ? mode : DEFAULT_SCALE_KEY;
     this.iv = SCALES[this.modeKey]?.iv ?? [];
     this.drift = num(params, "drift");
+    this.arcDepth = num(params, "arc");
     this.eng.notify(this.node.id, this.label(), this.ctx.currentTime);
   }
 
   tick(): void {
     const now = this.ctx.currentTime;
+    const dt = Math.max(0, Math.min(5, now - this.lastTickAt));
+    this.lastTickAt = now;
+    // Intensity arc: a slow random walk of the target (re-picked every
+    // 40–110 s), approached smoothly. arc=0 pins intensity to neutral.
+    if (now >= this.nextArc) {
+      this.nextArc = now + rnd(this.eng.rng, 40, 110);
+      this.arcTarget = rnd(this.eng.rng, 0.1, 1);
+    }
+    const goal = 0.55 + (this.arcTarget - 0.55) * 2 * this.arcDepth;
+    this.intensity += (goal - this.intensity) * Math.min(1, dt / 18);
+    this.intensity = Math.max(0.05, Math.min(1, this.intensity));
     if (now < this.nextDrift) return;
     this.nextDrift = now + rnd(this.eng.rng, 30, 70);
     if (this.eng.rng() >= this.drift) return;

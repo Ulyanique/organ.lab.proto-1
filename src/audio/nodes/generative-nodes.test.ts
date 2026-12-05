@@ -9,6 +9,8 @@ import { PedalRuntimeNode } from "./pedal-node";
 function fakeScale(): ScaleLike {
   return {
     chordDeg: 2,
+    phrasePos: 0,
+    intensity: 0.55,
     midi: (degree: number) => 48 + degree,
     label: () => "C ФРИГИЙСКИЙ",
   };
@@ -108,6 +110,45 @@ describe("generative form, voice leading and motif (release 4)", () => {
     const seq = run();
     expect(seq.length).toBeGreaterThan(5);
     expect(run()).toEqual(seq);
+  });
+});
+
+describe("scale coordination (release 5)", () => {
+  it("chords publish the phrase position of each sounding chord", () => {
+    const eng = makeStubEngine(7);
+    eng.scaleResult = fakeScale();
+    const rt = new ChordsRuntimeNode(eng, createNode("chords", 0, 0, "ch"));
+    rt.tick(200);
+    const chords = eng.scheduled.length;
+    expect(chords).toBeGreaterThanOrEqual(8);
+    eng.scheduled.forEach(({ fn }) => fn());
+    expect(eng.scaleResult?.phrasePos).toBe((chords - 1) % 8);
+  });
+
+  it("intensity scales chord velocity (arcVel 0.70 → 1.15)", () => {
+    const firstVel = (intensity: number) => {
+      const eng = makeStubEngine(7);
+      const sc = fakeScale();
+      sc.intensity = intensity;
+      eng.scaleResult = sc;
+      const rt = new ChordsRuntimeNode(eng, createNode("chords", 0, 0, "ch"));
+      rt.tick(1);
+      return eng.emits[0]?.ev.vel ?? 0;
+    };
+    expect(firstVel(1)).toBeGreaterThan(firstVel(0) * 1.5);
+  });
+
+  it("melody refreshes its motif when the chord phrase wraps (cadence breath)", () => {
+    const eng = makeStubEngine(31);
+    const sc = fakeScale();
+    sc.phrasePos = 5;
+    eng.scaleResult = sc;
+    const rt = new MelodyRuntimeNode(eng, createNode("melody", 0, 0, "mel"));
+    rt.motifSteps = [0, 1, 2];
+    rt.tick(6); // first notes under phrasePos 5
+    sc.phrasePos = 0; // phrase wrapped
+    rt.tick(30);
+    expect(rt.motifSteps).not.toEqual([0, 1, 2]);
   });
 });
 

@@ -34,6 +34,18 @@ export interface EnginePort {
 export interface ScaleLike {
   /** Degree (0–6) of the chord currently being played. */
   chordDeg: number;
+  /**
+   * Slot (0–7) of the currently sounding chord within the harmonic
+   * phrase, published by the chords node. Melody uses the 7→0 wrap to
+   * breathe with the cadence (release 5: the scale node coordinates).
+   */
+  phrasePos: number;
+  /**
+   * Shared intensity arc, 0–1, owned by the scale node: slow swells over
+   * minutes that every voice scales its velocity (and the melody its
+   * density) by, so independent nodes still share one dynamic shape.
+   */
+  intensity: number;
   /** Map a scale degree to a MIDI note number. */
   midi: (degree: number) => number;
   /** Human-readable label, e.g. `D ФРИГИЙСКИЙ`. */

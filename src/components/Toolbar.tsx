@@ -12,6 +12,8 @@ interface ToolbarProps {
   onReplace: (graph: Graph) => void;
   onHelp: () => void;
   onResetView: () => void;
+  /** Called after a successful file export (baseline for the dirty flag). */
+  onExported?: () => void;
 }
 
 type Notice = { kind: "ok" | "error"; text: string } | null;
@@ -21,7 +23,13 @@ type Notice = { kind: "ok" | "error"; text: string } | null;
  * Parsing/serialisation lives in core; this component only orchestrates
  * browser APIs (file picker, clipboard, download) and reports status.
  */
-export function Toolbar({ graph, onReplace, onHelp, onResetView }: ToolbarProps) {
+export function Toolbar({
+  graph,
+  onReplace,
+  onHelp,
+  onResetView,
+  onExported,
+}: ToolbarProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<Notice>(null);
 
@@ -38,6 +46,7 @@ export function Toolbar({ graph, onReplace, onHelp, onResetView }: ToolbarProps)
 
   const handleExport = () => {
     downloadTextFile(patchFileName(), serializeGraph(graph));
+    onExported?.();
     show("ok", "Патч сохранён в файл");
   };
 

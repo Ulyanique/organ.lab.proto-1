@@ -130,7 +130,11 @@ input:focus-visible {
     color 0.12s,
     border-color 0.12s;
 }
-.tbtn:hover {
+.tbtn:hover:not(:disabled) {
   color: #fff;
   border-color: #777;
+}
+.tbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }

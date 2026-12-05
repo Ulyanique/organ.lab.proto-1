@@ -10,6 +10,10 @@ export interface KeyboardShortcutHandlers {
   onFit: () => void;
   /** Space — start/stop the engine. */
   onToggleTransport: () => void;
+  /** Ctrl+Z — undo the last edit (keymap `edit.undo`). */
+  onUndo: () => void;
+  /** Ctrl+Y / Ctrl+Shift+Z — redo (`edit.redo`). */
+  onRedo: () => void;
 }
 
 /**
@@ -44,6 +48,14 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
         case "transport.toggle":
           e.preventDefault();
           h.onToggleTransport();
+          break;
+        case "edit.undo":
+          e.preventDefault();
+          h.onUndo();
+          break;
+        case "edit.redo":
+          e.preventDefault();
+          h.onRedo();
           break;
         default:
           break; // node.delete / node.move are handled by Canvas

@@ -52,4 +52,76 @@ describe("useGraph", () => {
     act(() => result.current.resetGraph({ nodes: [], edges: [] }));
     expect(result.current.graph).toEqual({ nodes: [], edges: [] });
   });
+
+  it("has empty history on load", () => {
+    const { result } = renderHook(() => useGraph());
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it("undoes and redoes a node deletion", () => {
+    const { result } = renderHook(() => useGraph());
+    act(() => result.current.addNodeAt("organ", 5, 5));
+    const added = result.current.graph.nodes.at(-1);
+    if (!added) throw new Error("node was not added");
+
+    act(() => result.current.removeNode(added.id));
+    expect(result.current.graph.nodes.some((n) => n.id === added.id)).toBe(false);
+    expect(result.current.canUndo).toBe(true);
+
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.some((n) => n.id === added.id)).toBe(true);
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => result.current.redo());
+    expect(result.current.graph.nodes.some((n) => n.id === added.id)).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it("undo is a no-op with empty history", () => {
+    const { result } = renderHook(() => useGraph());
+    const before = result.current.graph;
+    act(() => result.current.undo());
+    act(() => result.current.redo());
+    expect(result.current.graph).toBe(before);
+  });
+
+  it("a new edit clears the redo stack", () => {
+    const { result } = renderHook(() => useGraph());
+    act(() => result.current.addNodeAt("organ", 1, 1));
+    act(() => result.current.undo());
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => result.current.addNodeAt("doubler", 2, 2));
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it("coalesces a continuous gesture into one history entry", () => {
+    const { result } = renderHook(() => useGraph());
+    const node = result.current.graph.nodes[0];
+    if (!node) throw new Error("factory patch is empty");
+
+    act(() => result.current.moveNode(node.id, 100, 100));
+    act(() => result.current.moveNode(node.id, 200, 200));
+    act(() => result.current.moveNode(node.id, 300, 300));
+    expect(result.current.graph.nodes.find((n) => n.id === node.id)).toMatchObject({
+      x: 300,
+      y: 300,
+    });
+
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.find((n) => n.id === node.id)).toMatchObject({
+      x: node.x,
+      y: node.y,
+    });
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("undoes a whole preset replacement", () => {
+    const { result } = renderHook(() => useGraph());
+    const before = result.current.graph;
+    act(() => result.current.resetGraph({ nodes: [], edges: [] }));
+    act(() => result.current.undo());
+    expect(result.current.graph).toBe(before);
+  });
 });

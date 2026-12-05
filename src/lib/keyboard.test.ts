@@ -46,6 +46,25 @@ describe("matchShortcut — shared LABS keymap", () => {
     expect(matchShortcut(ev({ code: "KeyF", altKey: true }))).toBeNull();
   });
 
+  it("Ctrl/⌘+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo", () => {
+    expect(matchShortcut(ev({ key: "z", code: "KeyZ", ctrlKey: true }))).toEqual({
+      id: "edit.undo",
+    });
+    expect(matchShortcut(ev({ key: "z", code: "KeyZ", metaKey: true }))).toEqual({
+      id: "edit.undo",
+    });
+    expect(
+      matchShortcut(ev({ key: "z", code: "KeyZ", ctrlKey: true, shiftKey: true })),
+    ).toEqual({ id: "edit.redo" });
+    expect(matchShortcut(ev({ key: "y", code: "KeyY", ctrlKey: true }))).toEqual({
+      id: "edit.redo",
+    });
+    expect(
+      matchShortcut(ev({ key: "y", code: "KeyY", ctrlKey: true, shiftKey: true })),
+    ).toBeNull();
+    expect(matchShortcut(ev({ key: "z", code: "KeyZ" }))).toBeNull();
+  });
+
   it("ignores auto-repeat except for arrows", () => {
     expect(matchShortcut(ev({ key: "?", repeat: true }))).toBeNull();
     expect(matchShortcut(ev({ code: "KeyF", repeat: true }))).toBeNull();

@@ -19,7 +19,9 @@ export type Shortcut =
   | { id: "view.fit" }
   | { id: "transport.toggle" }
   | { id: "node.delete" }
-  | { id: "node.move"; dx: number; dy: number };
+  | { id: "node.move"; dx: number; dy: number }
+  | { id: "edit.undo" }
+  | { id: "edit.redo" };
 
 export interface ShortcutEventLike {
   key: string;
@@ -71,7 +73,14 @@ export function matchShortcut(e: ShortcutEventLike): Shortcut | null {
       return e.repeat ? null : { id: "node.delete" };
     }
   }
-  if (mod || e.repeat || e.shiftKey) return null;
+  // `mod` (Ctrl/⌘) actions from the shared keymap: undo/redo by physical code.
+  if (mod) {
+    if (e.repeat) return null;
+    if (e.code === "KeyZ") return { id: e.shiftKey ? "edit.redo" : "edit.undo" };
+    if (e.code === "KeyY" && !e.shiftKey) return { id: "edit.redo" };
+    return null;
+  }
+  if (e.repeat || e.shiftKey) return null;
 
   // `code` matches: physical key, no Shift, no mod.
   if (e.code === "KeyF" || e.code === "Home") return { id: "view.fit" };

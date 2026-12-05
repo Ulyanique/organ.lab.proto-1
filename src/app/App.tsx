@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Canvas, type CanvasHandle } from "../components/Canvas";
 import { Footer } from "../components/Footer";
 import { HelpOverlay } from "../components/HelpOverlay";
@@ -6,7 +6,6 @@ import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
 import { defaultGraph } from "../core/graph/default-graph";
 import { NODE_W } from "../core/graph/layout";
-import { graphFromHash } from "../core/graph/patch-codec";
 import type { Graph, NodeType } from "../core/graph/types";
 import { useEngineSync } from "../hooks/useEngineSync";
 import { useGraph } from "../hooks/useGraph";
@@ -17,7 +16,8 @@ import { formatClock } from "../lib/format";
 /**
  * Composition root: wires graph state, audio sync, transport and layout
  * together. All behaviour lives in hooks/modules — this component only
- * assembles the interface.
+ * assembles the interface and the view-level concerns (dirty marker,
+ * reset confirmation, undo/redo shortcuts).
  */
 export default function App() {
   const {
@@ -30,20 +30,32 @@ export default function App() {
     removeEdge,
     connect,
     resetGraph,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
   } = useGraph();
   useEngineSync(graph);
   const { running, elapsedSeconds, toggle } = useTransport();
   const canvasRef = useRef<CanvasHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
-  // Shared patch link (#patch=…): import on first load, then fit the view.
-  useEffect(() => {
-    const shared = graphFromHash(window.location.hash);
-    if (shared) {
-      resetGraph(shared);
-      requestAnimationFrame(() => canvasRef.current?.fitToNodes(shared.nodes));
-    }
-  }, [resetGraph]);
+  // Dirty baseline: JSON of the loaded/imported/exported patch. Auto-save
+  // to localStorage is separate — this marks divergence from the patch the
+  // user started from (shared link, preset, import or last export), which
+  // is what the reset confirmation and the ИЗМЕНЕНО badge care about.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(graph));
+  const dirty = JSON.stringify(graph) !== baseline;
+
+  /** Replace the whole graph (preset / import / share link) and fit it. */
+  const replaceGraph = useCallback(
+    (next: Graph) => {
+      setBaseline(JSON.stringify(next));
+      resetGraph(next);
+      requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
+    },
+    [resetGraph],
+  );
 
   const addNode = useCallback(
     (type: NodeType) => {
@@ -59,37 +71,44 @@ export default function App() {
   }, [graph.nodes]);
 
   const reset = useCallback(() => {
+    if (
+      dirty &&
+      !window.confirm(
+        "Сбросить граф к фабричному патчу «Дыхание органа»? Действие можно отменить (Ctrl+Z).",
+      )
+    ) {
+      return;
+    }
     const next = defaultGraph();
+    setBaseline(JSON.stringify(next));
     resetGraph(next);
     requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
-  }, [resetGraph]);
+  }, [resetGraph, dirty]);
 
-  // LABS keymap: ? help, Esc close, F fit, Space transport.
+  // LABS keymap: ? help, Esc close, F fit, Space transport, Ctrl+Z/Y edits.
   useKeyboardShortcuts({
     onHelp: () => setHelpOpen((v) => !v),
     onClose: () => setHelpOpen(false),
     onFit: fit,
     onToggleTransport: toggle,
+    onUndo: undo,
+    onRedo: redo,
   });
 
-  /** Replace the whole graph (preset / import / share link) and fit it. */
-  const replaceGraph = useCallback(
-    (next: Graph) => {
-      resetGraph(next);
-      requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
-    },
-    [resetGraph],
-  );
-
   return (
-    <div className="flex h-full flex-col bg-[#050505] text-[#cfcfcf]">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0a0a0a] text-stone-200">
       <TopBar
         running={running}
         elapsedLabel={formatClock(elapsedSeconds)}
+        dirty={dirty}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onToggle={toggle}
         onAdd={addNode}
         onFit={fit}
         onReset={reset}
+        onUndo={undo}
+        onRedo={redo}
       />
       <div className="flex shrink-0 justify-end border-b border-[#1d1d1d] px-4 py-2">
         <Toolbar
@@ -97,9 +116,9 @@ export default function App() {
           onReplace={replaceGraph}
           onHelp={() => setHelpOpen(true)}
           onResetView={fit}
+          onExported={() => setBaseline(JSON.stringify(graph))}
         />
       </div>
-      <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
       <Canvas
         ref={canvasRef}
         graph={graph}
@@ -112,6 +131,7 @@ export default function App() {
         onDelete={removeNode}
       />
       <Footer />
+      <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

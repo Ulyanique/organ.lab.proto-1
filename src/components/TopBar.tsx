@@ -5,20 +5,31 @@ import type { NodeType } from "../core/graph/types";
 interface Props {
   running: boolean;
   elapsedLabel: string;
+  /** Graph differs from the loaded/imported baseline patch. */
+  dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
   onToggle: () => void;
   onAdd: (type: NodeType) => void;
   onFit: () => void;
   onReset: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 /** Header: brand, transport, node palette, view/reset actions. */
 export const TopBar = memo(function TopBar({
   running,
   elapsedLabel,
+  dirty,
+  canUndo,
+  canRedo,
   onToggle,
   onAdd,
   onFit,
   onReset,
+  onUndo,
+  onRedo,
 }: Props) {
   return (
     <header className="flex h-11 shrink-0 items-center gap-4 border-b border-[#1d1d1d] px-4">
@@ -40,6 +51,15 @@ export const TopBar = memo(function TopBar({
       <div className="w-[62px] shrink-0 text-[10px] tabular-nums tracking-widest text-[#8a8a8a]">
         {elapsedLabel}
       </div>
+      {dirty && (
+        <span
+          className="flex shrink-0 items-center gap-1.5 text-[9px] tracking-[0.2em] text-amber-300"
+          title="Граф изменён относительно загруженного патча"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden />
+          ИЗМЕНЕНО
+        </span>
+      )}
       <div className="h-4 w-px shrink-0 bg-[#222]" />
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
         <span className="mr-2 shrink-0 text-[9px] tracking-[0.2em] text-[#8a8a8a]">
@@ -52,6 +72,24 @@ export const TopBar = memo(function TopBar({
         ))}
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <button
+          className="tbtn"
+          onClick={onUndo}
+          disabled={!canUndo}
+          title="Отменить (Ctrl+Z)"
+          aria-label="Отменить"
+        >
+          ↩
+        </button>
+        <button
+          className="tbtn"
+          onClick={onRedo}
+          disabled={!canRedo}
+          title="Повторить (Ctrl+Y)"
+          aria-label="Повторить"
+        >
+          ↪
+        </button>
         <button className="tbtn" onClick={onFit}>
           ВПИСАТЬ
         </button>

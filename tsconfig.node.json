@@ -25,6 +25,7 @@
     "vite.config.ts",
     "eslint.config.js",
     "scripts/labs-sync-check.mjs",
-    "scripts/browser-check.mjs"
+    "scripts/browser-check.mjs",
+    "scripts/check-bundle.mjs"
   ]
 }

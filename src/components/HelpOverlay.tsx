@@ -56,6 +56,8 @@ export function HelpOverlay({ open, onClose }: HelpOverlayProps) {
               <span className="text-stone-200">Tab</span> — фокус по нодам;{" "}
               <span className="text-stone-200">стрелки</span> двигают сфокусированную ноду
               (Shift — точнее); <span className="text-stone-200">Delete</span> удаляет её;{" "}
+              <span className="text-stone-200">Ctrl+Z</span> отменяет,{" "}
+              <span className="text-stone-200">Ctrl+Y</span> повторяет;{" "}
               <span className="text-stone-200">Пробел</span> — пуск/стоп;{" "}
               <span className="text-stone-200">F</span> — вписать вид;{" "}
               <span className="text-stone-200">?</span> — эта справка;{" "}

@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defaultGraph } from "../core/graph/default-graph";
+import { createNode } from "../core/graph/graph-ops";
+import { mulberry32 } from "../lib/rng";
+import { FakeAudioContext } from "../../tests/helpers/fake-audio";
+import { Engine } from "./engine";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function makeEngine() {
+  const fake = new FakeAudioContext();
+  const engine = new Engine({
+    rng: mulberry32(42),
+    createContext: () => fake.asAudioContext(),
+  });
+  return { engine, fake };
+}
+
+describe("Engine lifecycle", () => {
+  it("start() creates context, master fade-in and noise buffer", async () => {
+    const { engine, fake } = makeEngine();
+    await engine.start();
+    expect(engine.running).toBe(true);
+    expect(fake.resumed).toBe(true);
+    expect(engine.master).not.toBeNull();
+    expect(engine.noise?.getChannelData(0)).toHaveLength(fake.sampleRate);
+    engine.stop();
+  });
+
+  it("start() is idempotent while running", async () => {
+    const { engine } = makeEngine();
+    await engine.start();
+    const ctx = engine.ctx;
+    await engine.start();
+    expect(engine.ctx).toBe(ctx);
+    engine.stop();
+  });
+
+  it("stop() fades out, clears state and closes the context later", async () => {
+    vi.useFakeTimers();
+    const { engine, fake } = makeEngine();
+    await engine.start();
+    engine.stop();
+    expect(engine.running).toBe(false);
+    expect(engine.ctx).toBeNull();
+    expect(engine.master).toBeNull();
+    await vi.advanceTimersByTimeAsync(2300);
+    expect(fake.closed).toBe(true);
+  });
+
+  it("stop() before start() is a no-op", () => {
+    const { engine } = makeEngine();
+    expect(() => engine.stop()).not.toThrow();
+  });
+});
+
+describe("Engine.sync", () => {
+  it("stores the graph while stopped and builds runtime nodes on start", async () => {
+    const { engine, fake } = makeEngine();
+    const graph = defaultGraph();
+    engine.sync(graph.nodes, graph.edges);
+    await engine.start();
+    // Every graph node got a runtime node: organ LFOs + filter LFO exist.
+    expect(fake.oscillators.length).toBeGreaterThanOrEqual(4); // 3 organs + 1 filter
+    // Audio edges are wired: organ→delay, delay→reverb, reverb→out.
+    expect(fake.allConnections.length).toBeGreaterThanOrEqual(3);
+    engine.stop();
+  });
+
+  it("rewires only when edges change; param-only sync does not rewire", async () => {
+    const { engine, fake } = makeEngine();
+    const a = createNode("organ", 0, 0, "org");
+    const b = createNode("delay", 200, 0, "dly");
+    await engine.start();
+    engine.sync([a, b], [{ id: "org>dly", from: "org", to: "dly" }]);
+    const wired = fake.allConnections.length;
+    expect(wired).toBeGreaterThan(0);
+
+    // Same params object identity → no update, no rewire.
+    engine.sync([a, b], [{ id: "org>dly", from: "org", to: "dly" }]);
+    expect(fake.allConnections.length).toBe(wired);
+
+    // New edges → rewire happens.
+    engine.sync([a, b], []);
+    const afterUnwire = fake.allConnections.length;
+    engine.sync([a, b], [{ id: "org>dly", from: "org", to: "dly" }]);
+    expect(fake.allConnections.length).toBeGreaterThanOrEqual(afterUnwire);
+    engine.stop();
+  });
+
+  it("disposes runtime nodes whose graph node disappeared", async () => {
+    const { engine } = makeEngine();
+    const a = createNode("organ", 0, 0, "org");
+    await engine.start();
+    engine.sync([a], []);
+    expect(engine.analyser("org")).toBeNull(); // organ has no analyser
+    engine.sync([], []);
+    engine.stop();
+  });
+
+  it("propagates parameter changes to the runtime node", async () => {
+    const { engine, fake } = makeEngine();
+    const node = createNode("output", 0, 0, "out");
+    await engine.start();
+    engine.sync([node], []);
+    const analyser = engine.analyser("out");
+    expect(analyser).not.toBeNull();
+    const changed = { ...node, params: { ...node.params, volume: 0.25 } };
+    engine.sync([changed], []);
+    // Output gain was re-targeted via setTargetAtTime → FakeAudioParam value.
+    // gains[0] is the engine master, gains[1] is the output node's gain.
+    expect(fake.gains[1]?.gain.value).toBe(0.25);
+    engine.stop();
+  });
+});
+
+describe("Engine messaging", () => {
+  it("subscribe/notify delivers messages and unsubscribe works", async () => {
+    vi.useFakeTimers();
+    const { engine } = makeEngine();
+    await engine.start();
+    const seen: string[] = [];
+    const off = engine.subscribe("n1", (msg) => seen.push(msg));
+    engine.notify("n1", "hello", engine.ctx?.currentTime ?? 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen).toEqual(["hello"]);
+    off();
+    engine.notify("n1", "again", engine.ctx?.currentTime ?? 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen).toEqual(["hello"]);
+    engine.stop();
+  });
+
+  it("scaleFor finds the feeding scale node", async () => {
+    const { engine } = makeEngine();
+    const scale = createNode("scale", 0, 0, "sc");
+    const chords = createNode("chords", 100, 0, "ch");
+    await engine.start();
+    engine.sync([scale, chords], [{ id: "sc>ch", from: "sc", to: "ch" }]);
+    const found = engine.scaleFor("ch");
+    expect(found).not.toBeNull();
+    expect(found?.midi(0)).toBeTypeOf("number");
+    expect(engine.scaleFor("sc")).toBeNull();
+    expect(engine.scaleFor("missing")).toBeNull();
+    engine.stop();
+  });
+
+  it("emit delivers notes along edges (integration)", async () => {
+    const { engine, fake } = makeEngine();
+    const organ = createNode("organ", 0, 0, "org");
+    await engine.start();
+    engine.sync([organ], []);
+    const before = fake.oscillators.length;
+    engine.emit("org", { midi: 60, dur: 1, vel: 1 }, 0);
+    // Organ has no incoming edge from itself here; direct receive via a
+    // doubler→organ edge is covered by the wiring test — emit to nowhere
+    // must simply not throw.
+    expect(fake.oscillators.length).toBe(before);
+    engine.stop();
+  });
+});

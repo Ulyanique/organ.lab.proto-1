@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { cablePath, fitView, screenToWorld, zoomAt } from "./geometry";
+import { createNode } from "./graph-ops";
+import { nodeHeight, outPos, inPos } from "./layout";
+
+describe("layout", () => {
+  it("computes node height from the definition", () => {
+    const scale = createNode("scale", 0, 0, "s"); // 3 params
+    const output = createNode("output", 0, 0, "o"); // 1 param + scope
+    expect(nodeHeight(scale)).toBeLessThan(nodeHeight(output));
+    expect(nodeHeight(output)).toBe(nodeHeight(scale) - 2 * 22 + 54);
+  });
+
+  it("places ports on the header row", () => {
+    const node = createNode("organ", 100, 50, "org");
+    expect(outPos(node)).toEqual({ x: 299, y: 65 });
+    expect(inPos(node)).toEqual({ x: 101, y: 65 });
+  });
+});
+
+describe("screenToWorld", () => {
+  it("inverts the view transform", () => {
+    const view = { x: 10, y: 20, k: 2 };
+    expect(screenToWorld(view, 110, 120)).toEqual({ x: 50, y: 50 });
+  });
+
+  it("round-trips with zoomAt anchors", () => {
+    const view = { x: 5, y: -3, k: 0.7 };
+    const before = screenToWorld(view, 200, 150);
+    const zoomed = zoomAt(view, 200, 150, -300);
+    expect(screenToWorld(zoomed, 200, 150)).toMatchObject(before);
+  });
+});
+
+describe("zoomAt", () => {
+  it("clamps scale to [0.3, 1.6]", () => {
+    const view = { x: 0, y: 0, k: 1 };
+    expect(zoomAt(view, 0, 0, -100000).k).toBe(1.6);
+    expect(zoomAt(view, 0, 0, 100000).k).toBe(0.3);
+  });
+
+  it("zooms in on negative deltaY", () => {
+    const view = { x: 0, y: 0, k: 1 };
+    expect(zoomAt(view, 0, 0, -100).k).toBeGreaterThan(1);
+  });
+});
+
+describe("fitView", () => {
+  const nodes = [createNode("scale", 0, 0, "a"), createNode("organ", 400, 200, "b")];
+
+  it("returns null for empty input or degenerate viewport", () => {
+    expect(fitView([], 800, 600)).toBeNull();
+    expect(fitView(nodes, 0, 600)).toBeNull();
+    expect(fitView(nodes, 800, 0)).toBeNull();
+  });
+
+  it("fits nodes inside the viewport with scale ≤ 1", () => {
+    const view = fitView(nodes, 800, 600);
+    expect(view).not.toBeNull();
+    if (!view) return;
+    expect(view.k).toBeLessThanOrEqual(1);
+    expect(view.k).toBeGreaterThan(0);
+    // Top-left corner lands inside the viewport (with padding slack).
+    expect(view.x).toBeGreaterThanOrEqual(0);
+    expect(view.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it("centres a small graph at scale 1", () => {
+    const single = [createNode("scale", 0, 0, "a")];
+    const view = fitView(single, 1000, 800);
+    expect(view?.k).toBe(1);
+  });
+});
+
+describe("cablePath", () => {
+  it("produces a cubic Bézier from source to target", () => {
+    const d = cablePath(0, 0, 100, 50);
+    expect(d.startsWith("M0 0 C")).toBe(true);
+    expect(d.endsWith("100 50")).toBe(true);
+  });
+
+  it("enforces a minimum horizontal bulge", () => {
+    // dx = max(40, |dx|/2) = 40 here.
+    expect(cablePath(0, 0, 10, 0)).toBe("M0 0 C40 0 -30 0 10 0");
+  });
+});

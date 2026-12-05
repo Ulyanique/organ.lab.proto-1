@@ -1,0 +1,137 @@
+import { memo, useEffect, useRef } from "react";
+import { engine } from "../../audio/engine";
+import { NODE_DEFS } from "../../core/graph/node-defs";
+import { FOOT, HEAD, NODE_W } from "../../core/graph/layout";
+import type { GNode, ParamValue, PortType } from "../../core/graph/types";
+import { ParamRow } from "./ParamRow";
+import { Scope } from "./Scope";
+
+interface Props {
+  node: GNode;
+  wireType: PortType | null;
+  running: boolean;
+  onHeaderDown: (id: string, e: React.PointerEvent) => void;
+  onPortDown: (id: string, e: React.PointerEvent) => void;
+  onParam: (id: string, key: string, v: ParamValue) => void;
+  onDelete: (id: string) => void;
+}
+
+/**
+ * A single patch node: header with ports, parameter rows, optional scope,
+ * and a live status line fed directly from the engine (no re-renders —
+ * the status text is written to the DOM node by ref).
+ */
+export const NodeView = memo(function NodeView({
+  node,
+  wireType,
+  running,
+  onHeaderDown,
+  onPortDown,
+  onParam,
+  onDelete,
+}: Props) {
+  const def = NODE_DEFS[node.type];
+  const dot = useRef<HTMLSpanElement>(null);
+  const status = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const off = engine.subscribe(node.id, (msg) => {
+      if (status.current) status.current.textContent = msg;
+      const d = dot.current;
+      if (d) {
+        d.style.opacity = "1";
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          d.style.opacity = "0.18";
+        }, 380);
+      }
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [node.id]);
+
+  useEffect(() => {
+    if (!running && status.current) status.current.textContent = "—";
+  }, [running]);
+
+  const inActive = wireType !== null && def.input === wireType;
+
+  return (
+    <div
+      className="absolute border border-[#2c2c2c] bg-[#0a0a0a]"
+      style={{ left: node.x, top: node.y, width: NODE_W }}
+    >
+      <div
+        className="relative flex cursor-grab items-center gap-2 border-b border-[#222] px-2 active:cursor-grabbing"
+        style={{ height: HEAD }}
+        onPointerDown={(e) => onHeaderDown(node.id, e)}
+      >
+        <span
+          ref={dot}
+          className="h-[5px] w-[5px] shrink-0 bg-white transition-opacity duration-300"
+          style={{ opacity: 0.18 }}
+        />
+        <span className="flex-1 truncate text-[10px] tracking-[0.22em] text-[#e6e6e6]">
+          {def.title}
+        </span>
+        <button
+          className="h-4 w-4 text-[11px] leading-none text-[#555] hover:text-white"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onDelete(node.id)}
+          title="Удалить"
+          aria-label={`Удалить: ${def.title}`}
+        >
+          ×
+        </button>
+
+        {def.input && (
+          <div
+            data-in={node.id}
+            data-type={def.input}
+            className="absolute -left-2 top-[6px] flex h-4 w-4 items-center justify-center"
+          >
+            <div
+              className={`h-2 w-2 border ${
+                inActive ? "border-white bg-white" : "border-[#9a9a9a] bg-[#0a0a0a]"
+              }`}
+            />
+          </div>
+        )}
+        {def.output && (
+          <div
+            data-out={node.id}
+            data-type={def.output}
+            className="absolute -right-2 top-[6px] flex h-4 w-4 cursor-crosshair items-center justify-center"
+            onPointerDown={(e) => onPortDown(node.id, e)}
+          >
+            <div className="h-2 w-2 border border-[#9a9a9a] bg-[#9a9a9a] hover:border-white hover:bg-white" />
+          </div>
+        )}
+      </div>
+
+      <div className="pt-[2px]">
+        {def.params.map((sp) => (
+          <ParamRow
+            key={sp.key}
+            spec={sp}
+            value={node.params[sp.key] ?? sp.def}
+            onChange={(v) => onParam(node.id, sp.key, v)}
+          />
+        ))}
+      </div>
+      <div style={{ height: 6 }} />
+      {def.scope && <Scope id={node.id} running={running} />}
+      <div
+        className="flex items-center border-t border-[#171717] px-2 text-[9px] tracking-[0.1em] text-[#666]"
+        style={{ height: FOOT }}
+      >
+        <div ref={status} className="truncate">
+          —
+        </div>
+      </div>
+    </div>
+  );
+});

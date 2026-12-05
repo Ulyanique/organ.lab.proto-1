@@ -1,0 +1,55 @@
+import type { Rng } from "../lib/rng";
+import type { GNode, Params } from "../core/graph/types";
+
+/** A note event travelling along `note` cables. */
+export interface NoteEv {
+  midi: number;
+  dur: number;
+  vel: number;
+}
+
+/**
+ * The slice of the engine a runtime node is allowed to use.
+ * Depending on this interface (not the concrete `Engine` class) keeps
+ * runtime nodes unit-testable with a stub and avoids circular imports:
+ * `engine → registry → nodes → types`.
+ */
+export interface EnginePort {
+  readonly ctx: AudioContext | null;
+  readonly master: GainNode | null;
+  readonly noise: AudioBuffer | null;
+  /** Randomness source (seedable in tests). */
+  rng: Rng;
+  /** Deliver a note event to every node connected from `fromId`. */
+  emit: (fromId: string, ev: NoteEv, t: number) => void;
+  /** Schedule a status-line update for a node at audio time `t`. */
+  notify: (id: string, msg: string, t: number) => void;
+  /** Run `fn` when audio time `t` is reached (best-effort, via timer). */
+  at: (t: number, fn: () => void) => void;
+  /** The scale node feeding `id`, if any. */
+  scaleFor: (id: string) => ScaleLike | null;
+}
+
+/** Minimal scale contract used by generative note nodes. */
+export interface ScaleLike {
+  /** Degree (0–6) of the chord currently being played. */
+  chordDeg: number;
+  /** Map a scale degree to a MIDI note number. */
+  midi: (degree: number) => number;
+  /** Human-readable label, e.g. `D ФРИГИЙСКИЙ`. */
+  label: () => string;
+}
+
+/** Contract implemented by every runtime node. */
+export interface RuntimeNode {
+  node: GNode;
+  audioIn?: AudioNode;
+  audioOut?: AudioNode;
+  update: (params: Params) => void;
+  tick?: (until: number) => void;
+  receive?: (ev: NoteEv, t: number) => void;
+  /** Release audio resources (stop LFOs, disconnect). */
+  dispose: () => void;
+  /** Graceful stop ahead of context teardown (e.g. stop LFOs at `when`). */
+  shutdown?: (when: number) => void;
+}

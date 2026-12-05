@@ -1,0 +1,123 @@
+# AGENTS.md — инструкции для ИИ-агентов и разработчиков
+
+> Этот файл — источник правды о том, как устроен проект и как с ним работать.
+> Прочитайте его перед любыми изменениями.
+
+## Что это
+
+ORGANUM ∞ (`organ.lab.proto-1`) — браузерный генеративный органный патч:
+пользователь собирает граф из нод (гамма, аккорды, мелодия, педаль, дублёр,
+орган, фильтр, эхо, реверб, выход), соединяет их кабелями, движок на WebAudio
+играет бесконечно. Стек: Vite 7, React 19, TypeScript (strict), Tailwind 4,
+Vitest 5. Продакшн-зависимостей только две: `react` и `react-dom`.
+
+## Команды
+
+```bash
+npm run dev            # dev-сервер (0.0.0.0:5173)
+npm run check          # ПОЛНЫЙ ГАТЕЙТ: typecheck + lint + format:check + тесты с покрытием + build
+npm test               # тесты без покрытия
+npm run test:watch     # тесты в watch-режиме
+npm run lint:fix       # автофикс ESLint
+npm run format         # форматирование Prettier по всему репозиторию
+```
+
+**Definition of Done:** `npm run check` зелёный, `CHANGELOG.md` обновлён
+в том же PR, если изменилось поведение.
+
+## Карта репозитория
+
+```
+src/core/graph/     Чистая модель: types.ts, node-defs.ts (каталог нод),
+                    params.ts, graph-ops.ts (иммутабельные операции),
+                    geometry.ts, layout.ts, default-graph.ts,
+                    persistence.ts (схема v3 + миграция v2)
+src/core/music/     theory.ts (гаммы, MIDI), chords.ts, melody.ts
+src/audio/          engine.ts (Engine + синглтон), types.ts (EnginePort),
+                    nodes/ — по одному файлу на рантайм-ноду + registry.ts
+src/hooks/          useGraph (состояние графа), useEngineSync (синк с аудио
+                    + дебаунснутая персистентность), useTransport (ПУСК/СТОП)
+src/components/     Canvas (viewport/драг/кабели), CableLayer, TopBar,
+                    Footer, ErrorBoundary, node/ (NodeView, ParamRow, Scope)
+src/app/App.tsx     Только композиция. Логики здесь быть не должно.
+src/lib/            rng.ts (сидируемый RNG), math.ts, format.ts
+tests/helpers/      fake-audio.ts (фейковый WebAudio + стаб движка)
+docs/adr/           Архитектурные решения (ADR)
+```
+
+## Границы слоёв (обязательные правила)
+
+Зависимости текут в одну сторону; обратных импортов быть не должно:
+
+```
+lib ← core ← audio (nodes → EnginePort, не конкретный Engine)
+core ← hooks ← components ← app
+```
+
+1. `core/` не импортирует React, DOM и аудио. Только `lib/` и внутри `core`.
+2. Рантайм-ноды (`audio/nodes/*`) зависят от интерфейса `EnginePort`
+   (`audio/types.ts`), а не от класса `Engine`. Это даёт тестируемость без браузера.
+3. Компоненты не импортируют синглтон `engine` напрямую, кроме двух
+   задокументированных исключений: `NodeView` (подписка на статус) и `Scope`
+   (анализатор). Новое взаимодействие с аудио — через хуки/пропсы.
+4. Циклические импорты запрещены. Общие типы живут в `types.ts` своих слоёв.
+5. `localStorage` — только через `core/graph/persistence.ts`.
+6. Случайность в рантайм-нодах — только через `eng.rng()` (в тестах сидируется).
+   `Math.random` в `audio/nodes/*` запрещён; в чистом ядре — через параметр `Rng`.
+
+## Стиль кода
+
+- TypeScript strict + `noUncheckedIndexedAccess`, `verbatimModuleSyntax`
+  (все типы импортируются через `import type`), `erasableSyntaxOnly`
+  (без enum/namespace/parameter properties).
+- Один файл — одна ответственность; ориентир ≤ 300 строк на файл.
+- Графовые правки — только через чистые операции `graph-ops.ts`
+  (возвращают новый граф или ту же ссылку при no-op).
+- Обработчики в пропсах — стрелочные типы (`onChange: (v: number) => void`),
+  а не method-syntax: иначе срабатывает `unbound-method`.
+- Refs нельзя писать во время рендера (правило react-hooks): синхронизация
+  «latest ref» — через `useLayoutEffect`/`useEffect`.
+- `console.log` запрещён; допустимы только `console.warn`/`console.error`.
+- Интерактивные элементы — с `aria-label`/`title` там, где нет видимой подписи.
+- Продакшн-зависимости не добавляются без ADR: предпочитаем ноль новых пакетов.
+
+## Тесты
+
+- Файлы тестов лежат рядом с кодом: `*.test.ts(x)` в `src/`.
+- Чистая логика (`core/`, `lib/`) покрывается юнит-тестами обязательно.
+- Аудио-ноды тестируются на `makeStubEngine()` из `tests/helpers/fake-audio.ts`
+  с сидированным RNG — никаких реальных `AudioContext` в тестах.
+- Компоненты — Testing Library (`render`, `fireEvent`), без `user-event`.
+- Пороги покрытия в `vite.config.ts` только повышаются (ratchet):
+  сейчас строки ≥ 90%, функции ≥ 88%, ветвления ≥ 75%.
+- Падение покрытия = красный CI. Не снижайте пороги без ADR.
+
+## Производительность (регрессии недопустимы)
+
+- Позиции нод не входят в структурную сигнатуру `useEngineSync`:
+  перетаскивание не должно пересинхронизировать аудио.
+- Запись в `localStorage` — дебаунс 300 мс (+ flush на `visibilitychange`/unmount).
+- Кабели и карты нод считаются в `useMemo` по графу; `NodeView`, `ParamRow`,
+  `CableLayer`, `TopBar`, `Footer` мемоизированы.
+- Сигнатуры параметров движка кешируются `WeakMap` по идентичности объекта.
+- Следите за размером: JS gzip ≈ 74 КБ. Бюджет — 100 КБ (см. ROADMAP).
+
+## Git и PR
+
+- Работа — только в своей ветке от `main`; пуш только в неё.
+- Коммиты — Conventional Commits: `feat:`, `fix:`, `refactor:`,
+  `test:`, `docs:`, `chore:`, `perf:`; `!` в заголовке — breaking change.
+- PR открывается по шаблону `.github/pull_request_template.md`;
+  в теле — что/почему, тест-план с фактическими командами, breaking changes.
+- CI (`.github/workflows/ci.yml`) должен быть зелёным: Node 22 и 24,
+  `npm ci` → typecheck → lint → format:check → тесты с покрытием → build.
+
+## Версионирование и релизы
+
+- Версия приложения — SemVer (`package.json` → `version`), сейчас серия 0.x.
+  Правила — [CHANGELOG.md](CHANGELOG.md) и ADR-0002.
+- Версия схемы сохранённого графа (`GRAPH_SCHEMA_VERSION` в `persistence.ts`)
+  независима от версии приложения. Ломающее изменение схемы = новый ключ
+  хранилища + миграция со старой версии + тесты на миграцию.
+- Релиз: обновить `version`, перенести записи из `Unreleased` в `CHANGELOG.md`
+  с датой и тегом, прогнать `npm run check`, создать GitHub Release из тега.

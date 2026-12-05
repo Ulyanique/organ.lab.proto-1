@@ -1,0 +1,64 @@
+import { memo } from "react";
+import { ADDABLE, NODE_DEFS } from "../core/graph/node-defs";
+import type { NodeType } from "../core/graph/types";
+
+interface Props {
+  running: boolean;
+  elapsedLabel: string;
+  onToggle: () => void;
+  onAdd: (type: NodeType) => void;
+  onFit: () => void;
+  onReset: () => void;
+}
+
+/** Header: brand, transport, node palette, view/reset actions. */
+export const TopBar = memo(function TopBar({
+  running,
+  elapsedLabel,
+  onToggle,
+  onAdd,
+  onFit,
+  onReset,
+}: Props) {
+  return (
+    <header className="flex h-11 shrink-0 items-center gap-4 border-b border-[#1d1d1d] px-4">
+      <div className="shrink-0 text-[11px] tracking-[0.35em] text-white">
+        ORGANUM
+        <span className="ml-3 text-[#5a5a5a]">∞</span>
+      </div>
+      <button
+        onClick={onToggle}
+        aria-pressed={running}
+        className={`h-6 w-[88px] shrink-0 border text-[10px] tracking-[0.25em] transition-colors ${
+          running
+            ? "border-white bg-white text-black"
+            : "border-[#6a6a6a] text-white hover:border-white"
+        }`}
+      >
+        {running ? "СТОП" : "ПУСК"}
+      </button>
+      <div className="w-[62px] shrink-0 text-[10px] tabular-nums tracking-widest text-[#6a6a6a]">
+        {elapsedLabel}
+      </div>
+      <div className="h-4 w-px shrink-0 bg-[#222]" />
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <span className="mr-2 shrink-0 text-[9px] tracking-[0.2em] text-[#4a4a4a]">
+          НОДА
+        </span>
+        {ADDABLE.map((t) => (
+          <button key={t} className="tbtn shrink-0" onClick={() => onAdd(t)}>
+            + {NODE_DEFS[t].title}
+          </button>
+        ))}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <button className="tbtn" onClick={onFit}>
+          ВПИСАТЬ
+        </button>
+        <button className="tbtn" onClick={onReset}>
+          СБРОС
+        </button>
+      </div>
+    </header>
+  );
+});

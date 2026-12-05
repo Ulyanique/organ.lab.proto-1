@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules
+dist
+coverage
+
+# Logs & local env
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Test artifacts
+test-results
+playwright-report
+
+# TypeScript incremental build info
+*.tsbuildinfo

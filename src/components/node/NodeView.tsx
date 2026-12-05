@@ -12,12 +12,6 @@ interface Props {
   running: boolean;
   /** Keyboard focus (Delete/arrows act on the focused node). */
   focused: boolean;
-  /**
-   * On-screen scale applied to the node. The canvas passes
-   * `max(viewScale, NODE_LEGIBLE_SCALE)` so controls stay usable when the
-   * patch is zoomed out; it defaults to 1 for standalone use (tests).
-   */
-  displayScale?: number;
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
@@ -36,7 +30,6 @@ export const NodeView = memo(function NodeView({
   wireType,
   running,
   focused,
-  displayScale = 1,
   onHeaderDown,
   onPortDown,
   onParam,
@@ -80,16 +73,7 @@ export const NodeView = memo(function NodeView({
           ? "z-10 border-amber-300 outline-2 outline-amber-300 outline-offset-1"
           : "border-[#3d3d3d]"
       }`}
-      style={{
-        left: node.x,
-        top: node.y,
-        width: NODE_W,
-        // Compensate for the canvas zoom so the node never renders below its
-        // legible size. Origin "top center" keeps the compensation symmetric:
-        // the on-screen centre stays where the canvas put it.
-        transform: displayScale === 1 ? undefined : `scale(${displayScale})`,
-        transformOrigin: "50% 0",
-      }}
+      style={{ left: node.x, top: node.y, width: NODE_W }}
       tabIndex={0}
       role="group"
       aria-label={def.title}

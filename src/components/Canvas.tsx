@@ -64,13 +64,12 @@ interface PinchState {
 }
 
 /**
- * Nodes are kept at a usable on-screen size however far the canvas is zoomed
- * out: the scale factor applied to a node is `max(k, NODE_LEGIBLE_SCALE)`.
- * Without this, "fit the whole patch" on a phone (k≈0.3) shrank every control
- * below the minimum target size — unusable by touch and flagged by
- * Lighthouse's `target-size` audit.
+ * Zooming out scales the whole patch uniformly — nodes shrink together with
+ * the space between them, so the layout never changes and nodes never
+ * overlap. (An earlier attempt counter-scaled nodes to keep their controls
+ * large; that made them collide, because positions kept shrinking while the
+ * nodes did not. Explicitly rejected.)
  */
-const NODE_LEGIBLE_SCALE = 0.8;
 
 /** Arrow-key step for the focused node; Shift = fine step. */
 const MOVE_STEP = 10;
@@ -429,10 +428,6 @@ export function Canvas({
             onDelete={onDelete}
             onFocusNode={onFocusNode}
             onBlurNode={onBlurNode}
-            // Compensation factor: the node is scaled by `1/k` when the canvas
-            // is zoomed out, so on screen it never renders smaller than
-            // NODE_LEGIBLE_SCALE (k * factor === max(k, NODE_LEGIBLE_SCALE)).
-            displayScale={Math.max(1, NODE_LEGIBLE_SCALE / view.k)}
           />
         ))}
       </div>

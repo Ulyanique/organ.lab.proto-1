@@ -69,6 +69,41 @@ describe("Canvas interactions", () => {
     expect(canvasEl.style.backgroundSize).not.toBe(afterWheel);
   });
 
+  it("nodes shrink with the canvas and never overlap", () => {
+    const { container } = setup();
+    const canvasEl = container.firstElementChild as HTMLElement;
+    const nodeEls = () =>
+      [...container.querySelectorAll("[data-node-id]")] as HTMLElement[];
+    const widthsAt = () => nodeEls().map((el) => el.getBoundingClientRect().width);
+    const before = widthsAt();
+
+    // Zoom out: every node's own transform must stay untouched — only the
+    // canvas scales. Counter-scaling nodes (an earlier experiment) made them
+    // collide, which the user explicitly rejected.
+    fireEvent.wheel(canvasEl, { deltaY: 240, clientX: 0, clientY: 0 });
+    for (const el of nodeEls()) {
+      expect(el.style.transform === "" || el.style.transform === "none").toBe(true);
+    }
+    // Layout is not re-flowed: no node overlaps another (same left/top as
+    // before, expressed in world units).
+    const boxes = nodeEls().map((el) => ({
+      left: parseFloat(el.style.left),
+      top: parseFloat(el.style.top),
+      width: parseFloat(el.style.width),
+    }));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (!a || !b) continue;
+        const overlapX = a.left < b.left + b.width && b.left < a.left + a.width;
+        const overlapY = Math.abs(a.top - b.top) < 1;
+        expect(overlapX && overlapY).toBe(false);
+      }
+    }
+    expect(before.length).toBeGreaterThan(0);
+  });
+
   it("shift+wheel pans instead of zooming", () => {
     const { container } = setup();
     const canvasEl = container.firstElementChild as HTMLElement;

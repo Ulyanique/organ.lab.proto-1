@@ -19,7 +19,9 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:coverage && npm run build",
     "labs:check": "node scripts/labs-sync-check.mjs",
     "test:browser": "npm run build && node scripts/browser-check.mjs",
-    "check:bundle": "npm run build && node scripts/check-bundle.mjs"
+    "check:bundle": "npm run build && node scripts/check-bundle.mjs",
+    "stress": "node scripts/stress-check.mjs",
+    "stress:browser": "npm run build && node scripts/stress-check.mjs --browser"
   },
   "dependencies": {
     "react": "19.2.6",
@@ -50,7 +52,7 @@
     "vite-plugin-singlefile": "2.3.0",
     "vitest": "5.1.2"
   },
-  "description": "ORGANUM ∞ — бесконечная генеративная органная музыка в браузере",
+  "description": "ORGANUM \u221e \u2014 \u0431\u0435\u0441\u043a\u043e\u043d\u0435\u0447\u043d\u0430\u044f \u0433\u0435\u043d\u0435\u0440\u0430\u0442\u0438\u0432\u043d\u0430\u044f \u043e\u0440\u0433\u0430\u043d\u043d\u0430\u044f \u043c\u0443\u0437\u044b\u043a\u0430 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435",
   "engines": {
     "node": ">=22"
   }

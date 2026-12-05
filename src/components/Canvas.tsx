@@ -12,6 +12,7 @@ import { NODE_DEFS } from "../core/graph/node-defs";
 import {
   cablePath,
   fitView,
+  MIN_SCALE,
   pinchView,
   screenToWorld,
   zoomAt,
@@ -115,9 +116,19 @@ export function Canvas({
     const el = canvasRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const next = fitView(nodes, r.width, r.height);
+    const next = fitView(nodes, r.width, r.height, undefined, MIN_SCALE);
     if (next) setView(next);
   }, []);
+
+  // First paint: frame the loaded patch. The canvas is flex-sized, so its
+  // measured box is reliable only after layout — hence a layout effect
+  // (no visible flash), not a state initializer.
+  const didInitialFit = useRef(false);
+  useLayoutEffect(() => {
+    if (didInitialFit.current) return;
+    didInitialFit.current = true;
+    fitToNodes(graphRef.current.nodes);
+  }, [fitToNodes]);
 
   const getCenterWorld = useCallback(() => {
     const el = canvasRef.current;

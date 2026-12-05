@@ -79,7 +79,7 @@ export const TopBar = memo(function TopBar({
         </span>
       )}
       <div className="h-4 w-px shrink-0 bg-[#222]" />
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
         <span className="mr-2 shrink-0 text-[9px] tracking-[0.2em] text-[#8a8a8a]">
           НОДА
         </span>
@@ -91,7 +91,7 @@ export const TopBar = memo(function TopBar({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <button
-          className="tbtn"
+          className="tbtn hidden sm:inline-block"
           onClick={onUndo}
           disabled={!canUndo}
           title="Отменить (Ctrl+Z)"
@@ -100,7 +100,7 @@ export const TopBar = memo(function TopBar({
           ↩
         </button>
         <button
-          className="tbtn"
+          className="tbtn hidden sm:inline-block"
           onClick={onRedo}
           disabled={!canRedo}
           title="Повторить (Ctrl+Y)"

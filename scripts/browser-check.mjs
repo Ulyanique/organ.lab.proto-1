@@ -4,6 +4,14 @@
  * playwright-core + @sparticuz/chromium (devDependencies only), serving
  * the production build (`dist/`) from a tiny local static server.
  *
+ * Library note: `@sparticuz/chromium` bundles the NSS libraries it needs
+ * (`bin/al2023.tar.br` → libnss3, libnspr4, libnssutil3, libfreebl*,
+ * libexpat…) but only unpacks them when it detects a Lambda/Vercel
+ * environment. Everywhere else Chromium dies with
+ * "error while loading shared libraries: libnspr4.so". We therefore
+ * extract that archive ourselves and point `LD_LIBRARY_PATH` at it —
+ * this works on plain Debian/Ubuntu without root or apt.
+ *
  * Per viewport: no page errors / console.error, no horizontal scroll,
  * factory patch rendered (ГАММА / ОРГАН / ВЫХОД), transport present.
  * Screenshots land in `artifacts/browser/` for eyeball review and are
@@ -18,10 +26,12 @@
  *
  * Exit: 0 pass, 1 check failures, 2 infrastructure problem.
  */
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 import chromium from "@sparticuz/chromium";
 import { chromium as playwrightChromium } from "playwright-core";
 
@@ -75,6 +85,34 @@ function startServer() {
   });
 }
 
+/**
+ * Chromium needs NSS at process start, so this must run before launch:
+ * reuse the extracted libs if present, otherwise unpack the bundled AL2023
+ * archive next to the browser binary (`/tmp/al2023/lib`).
+ */
+function ensureNssLibraries() {
+  const libDir = join("/tmp", "al2023", "lib");
+  if (!existsSync(join(libDir, "libnspr4.so"))) {
+    mkdirSync(libDir, { recursive: true });
+    const archive = join(root, "node_modules/@sparticuz/chromium/bin/al2023.tar.br");
+    if (!existsSync(archive)) {
+      console.error(`browser-check: ${archive} missing — run npm ci.`);
+      return null;
+    }
+    // tar over brotli: the package ships a plain tar, brotli-compressed.
+    const tarPath = join("/tmp", "al2023.tar");
+    writeFileSync(tarPath, brotliDecompressSync(readFileSync(archive)));
+    execFileSync("tar", ["-xf", tarPath, "-C", join("/tmp", "al2023")], {
+      stdio: "ignore",
+    });
+  }
+  if (!existsSync(join(libDir, "libnspr4.so"))) return null;
+  process.env.LD_LIBRARY_PATH = [libDir, process.env.LD_LIBRARY_PATH ?? ""]
+    .filter(Boolean)
+    .join(":");
+  return libDir;
+}
+
 const failures = [];
 
 function check(label, ok, detail = "") {
@@ -90,6 +128,9 @@ async function main() {
   mkdirSync(artifactsDir, { recursive: true });
   if (saveBaselineDir) mkdirSync(saveBaselineDir, { recursive: true });
 
+  const libDir = ensureNssLibraries();
+  if (libDir) console.log(`INFO  NSS libraries: ${libDir}`);
+
   const { server, url } = await startServer();
   let browser;
   try {
@@ -98,8 +139,12 @@ async function main() {
       args: [...chromium.args, "--no-sandbox"],
     });
   } catch (err) {
-    console.error(`browser-check: could not launch Chromium: ${err.message}`);
-    console.error("(CI runners ship libnss3/libnspr4; minimal sandboxes may not.)");
+    console.error(
+      `browser-check: could not launch Chromium: ${err.message.split("\n")[0]}`,
+    );
+    console.error(
+      "Hints: dist built? node_modules installed? NSS libs reachable via LD_LIBRARY_PATH?",
+    );
     server.close();
     process.exit(2);
   }
@@ -117,7 +162,7 @@ async function main() {
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
       await page.goto(url, { waitUntil: "networkidle" });
-      await page.getByText("ГАММА").first().waitFor({ state: "visible" });
+      await page.locator("[data-node-id]").first().waitFor({ state: "visible" });
 
       check(
         `${label}: no console.error`,
@@ -131,13 +176,35 @@ async function main() {
       );
       check(`${label}: no horizontal scroll`, noHScroll);
 
-      const organs = await page.getByText("ОРГАН").count();
+      // Factory patch = 11 nodes, 3 of them organs. Count by node root
+      // (data-node-id) and by title element, not by free text (the header
+      // wordmark and "+ ОРГАН" button also contain "ОРГАН").
+      const nodeCount = await page.locator("[data-node-id]").count();
+      const organs = await page.getByText("ОРГАН", { exact: true }).count();
       check(
         `${label}: factory patch rendered`,
-        organs === 3,
-        `found ${organs} ОРГАН nodes`,
+        nodeCount === 11 && organs === 3,
+        `${nodeCount} nodes, ${organs} ОРГАН titles`,
       );
-      check(`${label}: transport visible`, await page.getByText("ПУСК").isVisible());
+      check(
+        `${label}: transport visible`,
+        await page.getByRole("button", { name: "ПУСК" }).isVisible(),
+      );
+
+      // Readability gate: on a phone the fitted patch used to shrink to an
+      // unreadable smudge (k≈0.12). Fitting now honours a legible floor.
+      const scale = await page.evaluate(() => {
+        const el = document.querySelector("[data-node-id]");
+        const t = el?.parentElement ? getComputedStyle(el.parentElement).transform : "";
+        const m = /matrix\(([^,]+),/.exec(t ?? "");
+        return m ? Number(m[1]) : 1;
+      });
+      const minScale = width < 600 || height < 600 ? 0.3 : 0.2;
+      check(
+        `${label}: patch drawn legibly (scale ≥ ${minScale})`,
+        scale >= minScale - 0.001,
+        `scale ${scale.toFixed(2)}`,
+      );
 
       // Report (do not gate) the smallest interactive target — see header note.
       const minTarget = await page.evaluate(() => {
@@ -170,14 +237,16 @@ async function main() {
 
       // One real interaction on the desktop viewport: boot the engine.
       if (width === 1440) {
-        await page.getByText("ПУСК").click();
-        await page.getByText("СТОП").waitFor({ state: "visible", timeout: 5000 });
+        await page.getByRole("button", { name: "ПУСК" }).click();
+        await page
+          .getByRole("button", { name: "СТОП" })
+          .waitFor({ state: "visible", timeout: 5000 });
         check(
           `${label}: engine boots (ПУСК→СТОП)`,
           pageErrors.length === 0,
           pageErrors.join("; "),
         );
-        await page.getByText("СТОП").click();
+        await page.getByRole("button", { name: "СТОП" }).click();
       }
 
       await context.close();

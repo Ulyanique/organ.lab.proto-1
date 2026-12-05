@@ -47,6 +47,17 @@ describe("zoomAt", () => {
 
 describe("fitView", () => {
   const nodes = [createNode("scale", 0, 0, "a"), createNode("organ", 400, 200, "b")];
+  it("honours a minimum scale so a phone view stays legible", () => {
+    // The factory patch spans ~1650×850 world units; on a phone the plain
+    // fit squeezes it into an unreadable smudge.
+    const wide = Array.from({ length: 8 }, (_, i) =>
+      createNode("organ", i * 236, 0, `w${i}`),
+    );
+    const plain = fitView(wide, 360, 780);
+    expect(plain?.k).toBeLessThan(0.3);
+    const floored = fitView(wide, 360, 780, 48, 0.3);
+    expect(floored?.k).toBe(0.3);
+  });
 
   it("returns null for empty input or degenerate viewport", () => {
     expect(fitView([], 800, 600)).toBeNull();

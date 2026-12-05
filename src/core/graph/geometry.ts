@@ -56,6 +56,13 @@ export function fitView(
   viewportWidth: number,
   viewportHeight: number,
   padding = 48,
+  /**
+   * Floor for the fitted scale. The default (0.01) frames everything, even
+   * on a phone where the result is unreadable; interactive callers pass
+   * `MIN_SCALE` so the patch stays drawn at a legible size and is panned
+   * instead of shrunk into a smudge.
+   */
+  minScale = 0.01,
 ): View | null {
   if (nodes.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) return null;
   let x0 = Infinity;
@@ -76,7 +83,7 @@ export function fitView(
     (viewportWidth - padding * 2) / width,
     (viewportHeight - padding * 2) / height,
   );
-  const safeK = Math.max(k, 0.01);
+  const safeK = Math.max(k, minScale);
   return {
     k: safeK,
     x: (viewportWidth - width * safeK) / 2 - x0 * safeK,

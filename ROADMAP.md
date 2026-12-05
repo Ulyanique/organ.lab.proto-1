@@ -54,8 +54,10 @@
 
 - [x] Бюджет бандла в CI: `npm run check:bundle` — gzip JS ≤ 100 КБ (сейчас ~79 КБ).
 - [x] Браузерный smoke по LABS BROWSER-TESTING (QA-02/03): `playwright-core` +
-      `@sparticuz/chromium`, шесть вьюпортов, старт движка по ПУСК;
-      `npm run test:browser`, job в CI (`docs/browser-testing.md`).
+      `@sparticuz/chromium`, шесть вьюпортов, старт движка по ПУСК, гейт
+      читаемости масштаба; запускается локально без root/apt — NSS-библиотеки
+      берутся из `al2023.tar.br` пакета. `npm run test:browser`, job в CI
+      (`docs/browser-testing.md`).
 - Визуальная регрессия: скриншоты для ревью есть; pixel-diff бейзлайн —
   только с зафиксированной средой (см. browser-testing.md).
 - PWA: офлайн-запуск, установка как приложение.

@@ -21,7 +21,9 @@
     "test:browser": "npm run build && node scripts/browser-check.mjs",
     "check:bundle": "npm run build && node scripts/check-bundle.mjs",
     "stress": "node scripts/stress-check.mjs",
-    "stress:browser": "npm run build && node scripts/stress-check.mjs --browser"
+    "stress:browser": "npm run build && node scripts/stress-check.mjs --browser",
+    "lighthouse": "npm run build && node scripts/lighthouse-check.mjs",
+    "lighthouse:run": "node scripts/lighthouse-check.mjs"
   },
   "dependencies": {
     "react": "19.2.6",
@@ -43,6 +45,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
     "jsdom": "31.0.1",
+    "lighthouse": "13.7.0",
     "playwright-core": "1.65.2",
     "prettier": "3.10.2",
     "tailwindcss": "4.1.17",

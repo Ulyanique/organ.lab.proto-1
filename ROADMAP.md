@@ -63,7 +63,9 @@
 - [x] PWA: офлайн-запуск и установка как приложение (`docs/pwa.md`):
       свой service worker без Workbox, манифест, иконки; в Chromium —
       `getInstallabilityErrors` пуст, офлайн-перезагрузка и ПУСК работают.
-- Lighthouse CI для UI.
+- [x] Lighthouse-бюджеты в CI (`npm run lighthouse`): Performance 100,
+      Accessibility 96 при порогах 85/95; порог `target-size` — осознанно
+      предупреждение (`docs/browser-testing.md`).
 - [x] Стресс-тест движка: 100 нод (`npm run stress`, `npm run stress:browser`):
       тик 0.02 мс, sync на кадр 0.14 мс, старт/стоп в пределах бюджета, утечек
       при стоп/старт не видно (`docs/performance.md`). Гейт в CI + vitest.

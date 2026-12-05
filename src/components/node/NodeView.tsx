@@ -12,6 +12,12 @@ interface Props {
   running: boolean;
   /** Keyboard focus (Delete/arrows act on the focused node). */
   focused: boolean;
+  /**
+   * On-screen scale applied to the node. The canvas passes
+   * `max(viewScale, NODE_LEGIBLE_SCALE)` so controls stay usable when the
+   * patch is zoomed out; it defaults to 1 for standalone use (tests).
+   */
+  displayScale?: number;
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
@@ -30,6 +36,7 @@ export const NodeView = memo(function NodeView({
   wireType,
   running,
   focused,
+  displayScale = 1,
   onHeaderDown,
   onPortDown,
   onParam,
@@ -73,7 +80,16 @@ export const NodeView = memo(function NodeView({
           ? "z-10 border-amber-300 outline-2 outline-amber-300 outline-offset-1"
           : "border-[#3d3d3d]"
       }`}
-      style={{ left: node.x, top: node.y, width: NODE_W }}
+      style={{
+        left: node.x,
+        top: node.y,
+        width: NODE_W,
+        // Compensate for the canvas zoom so the node never renders below its
+        // legible size. Origin "top center" keeps the compensation symmetric:
+        // the on-screen centre stays where the canvas put it.
+        transform: displayScale === 1 ? undefined : `scale(${displayScale})`,
+        transformOrigin: "50% 0",
+      }}
       tabIndex={0}
       role="group"
       aria-label={def.title}
@@ -98,7 +114,9 @@ export const NodeView = memo(function NodeView({
           {def.title}
         </span>
         <button
-          className="h-4 w-4 text-[11px] leading-none text-[#9a9a9a] hover:text-white"
+          // 24×24 target (Lighthouse `target-size`): the glyph stays 16 px,
+          // the touch area around it is larger.
+          className="-my-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-[11px] leading-none text-[#9a9a9a] hover:text-white"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onDelete(node.id)}
           title="Удалить"

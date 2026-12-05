@@ -123,17 +123,19 @@ export default function App() {
           onExported={() => setBaseline(JSON.stringify(graph))}
         />
       </div>
-      <Canvas
-        ref={canvasRef}
-        graph={graph}
-        running={running}
-        onMoveNode={moveNode}
-        onConnect={connect}
-        onBringToFront={bringToFront}
-        onRemoveEdge={removeEdge}
-        onParam={setParam}
-        onDelete={removeNode}
-      />
+      <main className="flex min-h-0 flex-1 flex-col" aria-label="Патч-холст">
+        <Canvas
+          ref={canvasRef}
+          graph={graph}
+          running={running}
+          onMoveNode={moveNode}
+          onConnect={connect}
+          onBringToFront={bringToFront}
+          onRemoveEdge={removeEdge}
+          onParam={setParam}
+          onDelete={removeNode}
+        />
+      </main>
       <Footer />
       <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>

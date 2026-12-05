@@ -58,6 +58,15 @@ interface PinchState {
   anchor: { x: number; y: number };
 }
 
+/**
+ * Nodes are kept at a usable on-screen size however far the canvas is zoomed
+ * out: the scale factor applied to a node is `max(k, NODE_LEGIBLE_SCALE)`.
+ * Without this, "fit the whole patch" on a phone (k≈0.3) shrank every control
+ * below the minimum target size — unusable by touch and flagged by
+ * Lighthouse's `target-size` audit.
+ */
+const NODE_LEGIBLE_SCALE = 0.8;
+
 /** Arrow-key step for the focused node; Shift = fine step. */
 const MOVE_STEP = 10;
 const MOVE_STEP_FINE = 1;
@@ -141,11 +150,6 @@ export function Canvas({
     fitToNodes,
     getCenterWorld,
   ]);
-
-  /* Fit the initial patch into the screen on mount. */
-  useLayoutEffect(() => {
-    fitToNodes(graphRef.current.nodes);
-  }, [fitToNodes]);
 
   const onFocusNode = useCallback((id: string) => {
     setFocusedId(id);
@@ -330,6 +334,10 @@ export function Canvas({
   };
 
   const onWheel = (e: React.WheelEvent) => {
+    // Ctrl/⌘ + wheel (and trackpad pinch, which the browser reports the same
+    // way) zooms. A plain wheel is left alone so it never shrinks the canvas
+    // by accident — a Lighthouse-sized 800×600 window showed exactly that.
+    if (!e.ctrlKey && !e.metaKey) return;
     const el = canvasRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -391,6 +399,10 @@ export function Canvas({
             onDelete={onDelete}
             onFocusNode={onFocusNode}
             onBlurNode={onBlurNode}
+            // Compensation factor: the node is scaled by `1/k` when the canvas
+            // is zoomed out, so on screen it never renders smaller than
+            // NODE_LEGIBLE_SCALE (k * factor === max(k, NODE_LEGIBLE_SCALE)).
+            displayScale={Math.max(1, NODE_LEGIBLE_SCALE / view.k)}
           />
         ))}
       </div>

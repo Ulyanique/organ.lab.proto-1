@@ -53,11 +53,18 @@ describe("Canvas interactions", () => {
     fireEvent.pointerUp(window);
   });
 
-  it("zooms on wheel", () => {
+  it("zooms on ctrl+wheel, ignores a plain wheel", () => {
     const { container } = setup();
     const canvasEl = container.firstElementChild as HTMLElement;
     const before = canvasEl.style.backgroundSize;
+
+    // A plain wheel must not shrink the canvas under the user's cursor
+    // (Lighthouse's 800×600 window used to shrivel the patch on load).
     fireEvent.wheel(canvasEl, { deltaY: -240, clientX: 0, clientY: 0 });
+    expect(canvasEl.style.backgroundSize).toBe(before);
+
+    // Ctrl+wheel (and trackpad pinch, which browsers report the same way).
+    fireEvent.wheel(canvasEl, { deltaY: -240, clientX: 0, clientY: 0, ctrlKey: true });
     expect(canvasEl.style.backgroundSize).not.toBe(before);
   });
 

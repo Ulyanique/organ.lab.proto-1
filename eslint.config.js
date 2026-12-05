@@ -62,6 +62,15 @@ export default tseslint.config(
     },
   },
   {
+    // Lighthouse config: CommonJS by Lighthouse's own contract.
+    files: ["lighthouse.config.cjs"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: { ...globals.node },
+    },
+  },
+  {
     // Service worker: plain JS running in a worker scope (no DOM, has self).
     files: ["public/sw.js"],
     extends: [tseslint.configs.disableTypeChecked],

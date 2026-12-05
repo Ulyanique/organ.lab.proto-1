@@ -40,7 +40,9 @@ input:focus-visible {
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 16px;
+  /* 24 px tall for the pointer/touch target (Lighthouse `target-size`);
+     the visible track stays a 1 px hairline drawn by the gradient. */
+  height: 24px;
   margin: 0;
   background: transparent;
   cursor: ew-resize;
@@ -52,9 +54,10 @@ input:focus-visible {
 }
 .rng::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 5px;
-  height: 11px;
-  margin-top: -5px;
+  width: 9px;
+  height: 15px;
+  /* Centre the 15 px thumb on the 1 px track inside a 24 px control. */
+  margin-top: -7px;
   background: #f0f0f0;
   border: 0;
   border-radius: 0;
@@ -68,8 +71,8 @@ input:focus-visible {
   background: #d6d6d6;
 }
 .rng::-moz-range-thumb {
-  width: 5px;
-  height: 11px;
+  width: 9px;
+  height: 15px;
   background: #f0f0f0;
   border: 0;
   border-radius: 0;

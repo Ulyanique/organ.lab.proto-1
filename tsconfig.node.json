@@ -28,6 +28,8 @@
     "scripts/browser-check.mjs",
     "scripts/check-bundle.mjs",
     "scripts/stress-check.mjs",
-    "scripts/build-sw.mjs"
+    "scripts/build-sw.mjs",
+    "scripts/lighthouse-check.mjs",
+    "lighthouse.config.cjs"
   ]
 }

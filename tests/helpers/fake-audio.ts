@@ -94,6 +94,7 @@ export class FakeBiquadFilterNode extends FakeNode {
   frequency = new FakeAudioParam(1000);
   Q = new FakeAudioParam(1);
   detune = new FakeAudioParam(0);
+  gain = new FakeAudioParam(0);
 }
 
 export class FakeOscillatorNode extends FakeNode {

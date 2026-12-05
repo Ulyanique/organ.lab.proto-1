@@ -53,19 +53,28 @@ describe("Canvas interactions", () => {
     fireEvent.pointerUp(window);
   });
 
-  it("zooms on ctrl+wheel, ignores a plain wheel", () => {
+  it("zooms on a plain wheel and on trackpad pinch (ctrl+wheel)", () => {
     const { container } = setup();
     const canvasEl = container.firstElementChild as HTMLElement;
     const before = canvasEl.style.backgroundSize;
 
-    // A plain wheel must not shrink the canvas under the user's cursor
-    // (Lighthouse's 800×600 window used to shrivel the patch on load).
+    // The canvas fills the viewport and the page never scrolls, so a plain
+    // wheel zooms — that is what the help text promises.
     fireEvent.wheel(canvasEl, { deltaY: -240, clientX: 0, clientY: 0 });
-    expect(canvasEl.style.backgroundSize).toBe(before);
+    const afterWheel = canvasEl.style.backgroundSize;
+    expect(afterWheel).not.toBe(before);
 
-    // Ctrl+wheel (and trackpad pinch, which browsers report the same way).
+    // Trackpad pinch: browsers report it as ctrlKey+wheel.
     fireEvent.wheel(canvasEl, { deltaY: -240, clientX: 0, clientY: 0, ctrlKey: true });
-    expect(canvasEl.style.backgroundSize).not.toBe(before);
+    expect(canvasEl.style.backgroundSize).not.toBe(afterWheel);
+  });
+
+  it("shift+wheel pans instead of zooming", () => {
+    const { container } = setup();
+    const canvasEl = container.firstElementChild as HTMLElement;
+    const before = canvasEl.style.backgroundSize;
+    fireEvent.wheel(canvasEl, { deltaY: -120, clientX: 0, clientY: 0, shiftKey: true });
+    expect(canvasEl.style.backgroundSize).toBe(before);
   });
 
   it("nodes are focusable and Delete removes the focused node", () => {

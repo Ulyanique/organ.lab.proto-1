@@ -58,6 +58,8 @@ export function HelpOverlay({ open, onClose }: HelpOverlayProps) {
               (Shift — точнее); <span className="text-stone-200">Delete</span> удаляет её;{" "}
               <span className="text-stone-200">Ctrl+Z</span> отменяет,{" "}
               <span className="text-stone-200">Ctrl+Y</span> повторяет;{" "}
+              <span className="text-stone-200">Колесо</span> — масштаб (или кнопки − +),{" "}
+              <span className="text-stone-200">Shift+колесо</span> — сдвиг вбок;{" "}
               <span className="text-stone-200">Пробел</span> — пуск/стоп;{" "}
               <span className="text-stone-200">F</span> — вписать вид;{" "}
               <span className="text-stone-200">?</span> — эта справка;{" "}

@@ -29,6 +29,11 @@ export interface CanvasHandle {
   fitToNodes(nodes: readonly GNode[]): void;
   /** World coordinates of the viewport centre (for spawning new nodes). */
   getCenterWorld(): { x: number; y: number };
+  /** Zoom one step around the viewport centre (toolbar buttons, keys). */
+  zoomIn: () => void;
+  zoomOut: () => void;
+  /** Current scale, for showing the zoom level in the toolbar. */
+  getScale: () => number;
 }
 
 interface Props {
@@ -139,6 +144,25 @@ export function Canvas({
     fitToNodes(graphRef.current.nodes);
   }, [fitToNodes]);
 
+  /** Zoom by a factor around the middle of the canvas (button-driven zoom). */
+  const zoomBy = useCallback((factor: number) => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setView((v) => {
+      // `zoomAt` takes a wheel delta; convert the factor to one.
+      const deltaY = -Math.log(factor) / 0.0012;
+      return zoomAt(v, r.width / 2, r.height / 2, deltaY);
+    });
+  }, []);
+  const zoomIn = useCallback(() => {
+    zoomBy(1.2);
+  }, [zoomBy]);
+  const zoomOut = useCallback(() => {
+    zoomBy(1 / 1.2);
+  }, [zoomBy]);
+  const getScale = useCallback(() => viewRef.current.k, []);
+
   const getCenterWorld = useCallback(() => {
     const el = canvasRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -146,10 +170,11 @@ export function Canvas({
     return screenToWorld(viewRef.current, r.width / 2, r.height / 2);
   }, []);
 
-  useImperativeHandle(ref, () => ({ fitToNodes, getCenterWorld }), [
-    fitToNodes,
-    getCenterWorld,
-  ]);
+  useImperativeHandle(
+    ref,
+    () => ({ fitToNodes, getCenterWorld, zoomIn, zoomOut, getScale }),
+    [fitToNodes, getCenterWorld, zoomIn, zoomOut, getScale],
+  );
 
   const onFocusNode = useCallback((id: string) => {
     setFocusedId(id);
@@ -334,10 +359,15 @@ export function Canvas({
   };
 
   const onWheel = (e: React.WheelEvent) => {
-    // Ctrl/⌘ + wheel (and trackpad pinch, which the browser reports the same
-    // way) zooms. A plain wheel is left alone so it never shrinks the canvas
-    // by accident — a Lighthouse-sized 800×600 window showed exactly that.
-    if (!e.ctrlKey && !e.metaKey) return;
+    // The canvas fills the viewport and the page itself never scrolls, so a
+    // plain wheel is free to zoom (that is what every node editor does, and
+    // what this app promised in its help text). Trackpad pinch arrives as
+    // ctrlKey+wheel and lands in the same branch; Shift+wheel pans sideways.
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      setView((v) => ({ ...v, x: v.x - e.deltaY }));
+      return;
+    }
     const el = canvasRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();

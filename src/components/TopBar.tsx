@@ -16,6 +16,8 @@ interface Props {
   onToggle: () => void;
   onAdd: (type: NodeType) => void;
   onFit: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
   onReset: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -33,6 +35,8 @@ export const TopBar = memo(function TopBar({
   onToggle,
   onAdd,
   onFit,
+  onZoomIn,
+  onZoomOut,
   onReset,
   onUndo,
   onRedo,
@@ -108,7 +112,23 @@ export const TopBar = memo(function TopBar({
         >
           ↪
         </button>
-        <button className="tbtn" onClick={onFit}>
+        <button
+          className="tbtn"
+          onClick={onZoomOut}
+          title="Уменьшить (−)"
+          aria-label="Уменьшить"
+        >
+          −
+        </button>
+        <button
+          className="tbtn"
+          onClick={onZoomIn}
+          title="Увеличить (+)"
+          aria-label="Увеличить"
+        >
+          +
+        </button>
+        <button className="tbtn" onClick={onFit} title="Вписать граф (F)">
           ВПИСАТЬ
         </button>
         <button className="tbtn" onClick={onReset}>

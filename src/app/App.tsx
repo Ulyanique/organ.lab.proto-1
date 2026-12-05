@@ -72,6 +72,9 @@ export default function App() {
     canvasRef.current?.fitToNodes(graph.nodes);
   }, [graph.nodes]);
 
+  const zoomIn = useCallback(() => canvasRef.current?.zoomIn(), []);
+  const zoomOut = useCallback(() => canvasRef.current?.zoomOut(), []);
+
   const reset = useCallback(() => {
     if (
       dirty &&
@@ -110,6 +113,8 @@ export default function App() {
         onToggle={toggle}
         onAdd={addNode}
         onFit={fit}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
         onReset={reset}
         onUndo={undo}
         onRedo={redo}

@@ -66,6 +66,16 @@ export function HelpOverlay({ open, onClose }: HelpOverlayProps) {
             </dd>
           </div>
           <div>
+            <dt className="font-medium text-amber-200">MIDI</dt>
+            <dd className="text-stone-400">
+              Внешняя MIDI-клавиатура играет через текущий граф, пока идёт ПУСК: ноты идут
+              в ОРГАН и другие нодовые входы так же, как от генератора. Индикатор в шапке
+              показывает число подключённых устройств и подсвечивается при нажатии
+              клавиши. Нужен браузер с Web MIDI (Chrome, Edge, Opera) и https или
+              localhost.
+            </dd>
+          </div>
+          <div>
             <dt className="font-medium text-amber-200">Соединения</dt>
             <dd className="text-stone-400">
               Тяните кабель от выходного порта ноды к входному порту другой. Клик по

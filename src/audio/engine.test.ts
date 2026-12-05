@@ -160,4 +160,17 @@ describe("Engine messaging", () => {
     expect(fake.oscillators.length).toBe(before);
     engine.stop();
   });
+
+  it("emitNotes (external MIDI) reaches every note-input node", async () => {
+    const { engine, fake } = makeEngine();
+    const organ = createNode("organ", 0, 0, "org");
+    const filter = createNode("filter", 0, 0, "flt");
+    await engine.start();
+    engine.sync([organ, filter], []);
+    const before = fake.oscillators.length;
+    engine.emitNotes(60, 0.5, 1, 0);
+    // The organ (note input) sounds; the filter (audio input) is skipped.
+    expect(fake.oscillators.length).toBeGreaterThan(before);
+    engine.stop();
+  });
 });

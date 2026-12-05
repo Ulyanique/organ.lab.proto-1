@@ -7,6 +7,10 @@ interface Props {
   elapsedLabel: string;
   /** Graph differs from the loaded/imported baseline patch. */
   dirty: boolean;
+  /** MIDI status label: `MIDI · 2`, `MIDI` or `—` when unsupported. */
+  midi: string;
+  /** True while an external key is held, or the last note name. */
+  midiActive: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onToggle: () => void;
@@ -22,6 +26,8 @@ export const TopBar = memo(function TopBar({
   running,
   elapsedLabel,
   dirty,
+  midi,
+  midiActive,
   canUndo,
   canRedo,
   onToggle,
@@ -51,6 +57,18 @@ export const TopBar = memo(function TopBar({
       <div className="w-[62px] shrink-0 text-[10px] tabular-nums tracking-widest text-[#8a8a8a]">
         {elapsedLabel}
       </div>
+      <span
+        className={`shrink-0 text-[9px] tracking-[0.2em] ${
+          midiActive ? "text-amber-300" : "text-[#8a8a8a]"
+        }`}
+        title={
+          midi === "—"
+            ? "Web MIDI не поддерживается этим браузером"
+            : "Внешняя MIDI-клавиатура: играет через текущий граф"
+        }
+      >
+        {midi}
+      </span>
       {dirty && (
         <span
           className="flex shrink-0 items-center gap-1.5 text-[9px] tracking-[0.2em] text-amber-300"

@@ -1,4 +1,5 @@
 import { defaultRng, type Rng } from "../lib/rng";
+import { NODE_DEFS } from "../core/graph/node-defs";
 import type { GEdge, GNode, Params } from "../core/graph/types";
 import { createRuntimeNode } from "./nodes/registry";
 import { OutputRuntimeNode } from "./nodes/output-node";
@@ -182,6 +183,23 @@ export class Engine implements EnginePort {
   emit(fromId: string, ev: NoteEv, t: number): void {
     for (const edge of this.graphEdges) {
       if (edge.from === fromId) this.rts.get(edge.to)?.receive?.(ev, t);
+    }
+  }
+
+  /**
+   * External note input (Web MIDI): deliver a note to every node that
+   * accepts note events, as if it came from a generator upstream of it.
+   * `t` defaults to now; nodes that only listen to `note` cables also get
+   * the event through their own `receive`, which is exactly the internal path.
+   */
+  emitNotes(midi: number, dur: number, vel: number, t?: number): void {
+    const ev: NoteEv = { midi, dur, vel };
+    const when = t ?? this.ctx?.currentTime ?? 0;
+    for (const rt of this.rts.values()) {
+      // Only nodes with a `note` input are note targets; sending events to
+      // filters/outputs would be meaningless work on every key press.
+      if (NODE_DEFS[rt.node.type].input !== "note") continue;
+      rt.receive?.(ev, when);
     }
   }
 

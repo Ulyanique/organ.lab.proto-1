@@ -10,6 +10,7 @@ import type { Graph, NodeType } from "../core/graph/types";
 import { useEngineSync } from "../hooks/useEngineSync";
 import { useGraph } from "../hooks/useGraph";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import { useMidi } from "../hooks/useMidi";
 import { useTransport } from "../hooks/useTransport";
 import { formatClock } from "../lib/format";
 
@@ -37,6 +38,7 @@ export default function App() {
   } = useGraph();
   useEngineSync(graph);
   const { running, elapsedSeconds, toggle } = useTransport();
+  const midi = useMidi({ running });
   const canvasRef = useRef<CanvasHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -101,6 +103,8 @@ export default function App() {
         running={running}
         elapsedLabel={formatClock(elapsedSeconds)}
         dirty={dirty}
+        midi={midi.supported ? midi.label : "—"}
+        midiActive={midi.active}
         canUndo={canUndo}
         canRedo={canRedo}
         onToggle={toggle}

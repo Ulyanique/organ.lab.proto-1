@@ -21,5 +21,10 @@
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["vite.config.ts", "eslint.config.js", "scripts/labs-sync-check.mjs"]
+  "include": [
+    "vite.config.ts",
+    "eslint.config.js",
+    "scripts/labs-sync-check.mjs",
+    "scripts/browser-check.mjs"
+  ]
 }

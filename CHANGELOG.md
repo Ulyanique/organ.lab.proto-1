@@ -34,6 +34,9 @@
   F — вписать вид, Space — пуск/стоп, Tab — фокус по нодам, стрелки двигают
   сфокусированную ноду, Delete удаляет её. Щипок двумя пальцами — масштаб
   холста. Контраст мелкого текста поднят до WCAG AA (≥ 5.7:1).
+- Браузерный smoke по LABS BROWSER-TESTING: `npm run test:browser`
+  (playwright-core + @sparticuz/chromium, шесть вьюпортов QA-03, job в CI);
+  процедура, версии и честные ограничения — `docs/browser-testing.md`.
 
 ## [0.1.0] — 2026-12-05
 

@@ -22,3 +22,6 @@ playwright-report
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Browser-check artifacts (canon: screenshots are not committed)
+artifacts/

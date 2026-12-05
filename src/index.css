@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #050505;
+  overflow: hidden;
+}
+
+body {
+  font-family: "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo,
+    Consolas, "Liberation Mono", monospace;
+  color: #cfcfcf;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* ---- слайдер ---- */
+.rng {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: ew-resize;
+  outline: none;
+}
+.rng::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    #d6d6d6 var(--p),
+    #3a3a3a var(--p)
+  );
+}
+.rng::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 5px;
+  height: 11px;
+  margin-top: -5px;
+  background: #f0f0f0;
+  border: 0;
+  border-radius: 0;
+}
+.rng::-moz-range-track {
+  height: 1px;
+  background: #3a3a3a;
+}
+.rng::-moz-range-progress {
+  height: 1px;
+  background: #d6d6d6;
+}
+.rng::-moz-range-thumb {
+  width: 5px;
+  height: 11px;
+  background: #f0f0f0;
+  border: 0;
+  border-radius: 0;
+}
+.rng:hover::-webkit-slider-thumb {
+  background: #fff;
+}
+
+/* ---- select ---- */
+.sel {
+  flex: 1;
+  min-width: 0;
+  height: 17px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #d0d0d0;
+  background: #0a0a0a;
+  border: 1px solid #2c2c2c;
+  border-radius: 0;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.sel:hover,
+.sel:focus {
+  border-color: #6a6a6a;
+}
+.sel option {
+  background: #0a0a0a;
+  color: #d0d0d0;
+}
+
+/* ---- кабели ---- */
+.cable-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  fill: none;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+.cable-hit:hover + .cable-vis {
+  stroke: #ff5a5a;
+}
+
+/* ---- кнопки верхней панели ---- */
+.tbtn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: #9a9a9a;
+  background: transparent;
+  border: 1px solid #262626;
+  transition: color 0.12s, border-color 0.12s;
+}
+.tbtn:hover {
+  color: #fff;
+  border-color: #777;
+}

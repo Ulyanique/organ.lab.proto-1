@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   applyTilt,
   buildPartials,
+  buildPartialsWithRanks,
   DRAWBAR_RATIOS,
+  effectiveRankRatio,
   normalizePartials,
   partialsFor,
+  rankPartials,
   sumPartials,
+  type RankSpec,
 } from "./pipe-partials";
 
 /** Peak of the summed sine-phase waveform, sampled like the normalizer. */
@@ -106,6 +110,37 @@ describe("normalizePartials", () => {
 
   it("returns an empty list for empty input", () => {
     expect(normalizePartials([])).toEqual([]);
+  });
+});
+
+describe("ranks (release 3)", () => {
+  const reed: RankSpec = { ratio: 1, level: 0.5, harmonics: [1, 0.5, 0.25] };
+
+  it("rankPartials places harmonics at base×n scaled by level", () => {
+    expect(rankPartials(reed, 440)).toEqual([
+      { ratio: 1, gain: 0.5 },
+      { ratio: 2, gain: 0.25 },
+      { ratio: 3, gain: 0.125 },
+    ]);
+  });
+
+  it("effectiveRankRatio breaks the rank down by octaves above the limit", () => {
+    const mixture: RankSpec = { ratio: 4, level: 1, harmonics: [1], breakAboveHz: 5200 };
+    expect(effectiveRankRatio(mixture, 440)).toBe(4); // 1760 Hz, no break
+    expect(effectiveRankRatio(mixture, 1760)).toBe(2); // 7040 → break to 3520
+    expect(effectiveRankRatio(mixture, 3520)).toBe(1); // breaks twice
+    // Without a break limit the ratio never changes.
+    expect(effectiveRankRatio(reed, 3520)).toBe(1);
+  });
+
+  it("buildPartialsWithRanks sums rank partials into drawbar partials and normalizes", () => {
+    const partials = buildPartialsWithRanks([0, 8, 0, 0, 0, 0, 0, 0], 0, [reed], 440);
+    const byRatio = new Map(partials.map((p) => [p.ratio, p.gain]));
+    // 8′ drawbar (1) + reed fundamental (0.5) → relatively strongest; reed
+    // adds ratios 2 and 3 that the drawbars did not provide.
+    expect(byRatio.has(3)).toBe(true);
+    expect((byRatio.get(1) ?? 0) > (byRatio.get(2) ?? 0)).toBe(true);
+    expect(waveformPeak(partials)).toBeCloseTo(1, 2);
   });
 });
 

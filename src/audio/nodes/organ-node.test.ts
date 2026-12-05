@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
 import { makeStubEngine } from "../../../tests/helpers/fake-audio";
-import { MAX_VOICES, OrganRuntimeNode, REGISTRATIONS } from "./organ-node";
+import {
+  MAX_VOICES,
+  OrganRuntimeNode,
+  REGISTRATION_RANKS,
+  REGISTRATIONS,
+} from "./organ-node";
 
 describe("OrganRuntimeNode registrations", () => {
   it("every registration has 8 drawbar levels within 0..8", () => {
@@ -37,9 +42,10 @@ describe("OrganRuntimeNode.receive", () => {
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
     const oscs = eng.fakeCtx.oscillators.slice(before);
-    // principal = [0,8,0,6,0,4,0,2] → ratios [1, 2, 4, 8]
+    // principal = [0,8,0,6,0,4,0,2] → ratios [1, 2, 4, 8], plus its
+    // mixture rank (release 3) adds ratio 12 → 5280 Hz.
     const freqs = oscs.map((o) => o.frequency.value).sort((a, b) => a - b);
-    expect(freqs).toEqual([440, 880, 1760, 3520]);
+    expect(freqs).toEqual([440, 880, 1760, 3520, 5280]);
   });
 
   it("adds fixed-detune celeste copies for strong partials when chorus > 0", () => {
@@ -164,7 +170,62 @@ describe("OrganRuntimeNode stereo, rotor and room (release 2)", () => {
     // Main voice pan: ((84-60)/24)*0.5*width = 0.5
     expect(pans).toContain(0.5);
   });
+});
 
+describe("OrganRuntimeNode ranks and pedal (release 3)", () => {
+  it("mixture and tutti registrations exist alongside the classic six", () => {
+    expect(Object.keys(REGISTRATIONS)).toHaveLength(8);
+    expect(REGISTRATION_RANKS.plenum?.length).toBe(3);
+    expect(REGISTRATION_RANKS.reed?.length).toBe(1);
+    expect(REGISTRATION_RANKS.tutti?.length).toBe(4);
+    expect(REGISTRATION_RANKS.diapason).toBeUndefined();
+  });
+
+  it("reed rank adds 6th and 7th harmonics the drawbars cannot make", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "reed", chorus: 0, pedal: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
+    const freqs = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
+    expect(freqs).toContain(440 * 6);
+    expect(freqs).toContain(440 * 7);
+  });
+
+  it("mixture rank breaks down an octave for high notes", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "mixture", chorus: 0, pedal: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 93, dur: 2, vel: 1 }, 0); // A6 = 1760 Hz
+    const freqs = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
+    // Unbroken mixture ranks would reach 1760×12 = 21120 Hz (and ×16);
+    // the break repeats them octaves lower, so nothing exceeds the 1′
+    // drawbar at 1760×8 = 14080 Hz.
+    expect(freqs).not.toContain(21120);
+    expect(Math.max(...freqs)).toBeLessThanOrEqual(14080);
+    expect(freqs).toContain(3520);
+  });
+
+  it("pedal rank adds a 32′ partial only for low notes", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, pedal: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    let before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 36, dur: 2, vel: 1 }, 0); // C2 ≈ 65.4 Hz
+    const low = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
+    expect(low.some((f) => Math.abs(f - 65.406 * 0.25) < 0.5)).toBe(true);
+    before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // high note: no pedal
+    const high = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
+    expect(high.some((f) => f < 100)).toBe(false);
+  });
+});
+
+describe("OrganRuntimeNode stereo collapse", () => {
   it("width=0 collapses every voice pan to the centre", () => {
     const eng = makeStubEngine();
     const node = createNode("organ", 0, 0, "o");

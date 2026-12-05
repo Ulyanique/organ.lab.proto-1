@@ -86,3 +86,60 @@ export function normalizePartials(partials: readonly Partial[]): Partial[] {
 export function buildPartials(levels: readonly number[], tilt = 0): Partial[] {
   return normalizePartials(applyTilt(partialsFor(levels), tilt));
 }
+
+/**
+ * A rank beyond the drawbars: a set of pipes with its own harmonic recipe.
+ * Mixtures stack several high flue ranks per note; a reed rank speaks with
+ * a long, slowly decaying harmonic series; a pedal rank adds 32′ weight.
+ * `breakAboveHz` models the mixture break: when the rank's fundamental
+ * would exceed it, the rank repeats an octave lower instead of climbing
+ * into inaudibility — real mixture pipes do exactly this.
+ */
+export interface RankSpec {
+  /** Fundamental ratio to the 8′ fundamental (1 = 8′, 4 = 2′, ¼ = 32′). */
+  ratio: number;
+  /** Overall rank level, 0–1, scaled against drawbar gain (level/8). */
+  level: number;
+  /** Gain of harmonic 1, 2, 3… relative to the rank fundamental. */
+  harmonics: readonly number[];
+  /** Break: halve the ratio until `f0 × ratio` is at or below this (Hz). */
+  breakAboveHz?: number;
+}
+
+/** Rank fundamental ratio after applying the mixture break for `f0`. */
+export function effectiveRankRatio(rank: RankSpec, f0: number): number {
+  let ratio = rank.ratio;
+  if (rank.breakAboveHz && f0 > 0) {
+    while (ratio > 0.25 && f0 * ratio > rank.breakAboveHz) ratio /= 2;
+  }
+  return ratio;
+}
+
+/** Partials of one rank at fundamental `f0` (unnormalized, summed). */
+export function rankPartials(rank: RankSpec, f0: number): Partial[] {
+  const base = effectiveRankRatio(rank, f0);
+  return sumPartials(
+    rank.harmonics.map((gain, i) => ({
+      ratio: base * (i + 1),
+      gain: rank.level * gain,
+    })),
+  );
+}
+
+/**
+ * Drawbars plus extra ranks: all contributions are summed by ratio first,
+ * then tilt and peak normalization apply to the combined spectrum — so a
+ * rank reinforces existing partials instead of fighting them.
+ */
+export function buildPartialsWithRanks(
+  levels: readonly number[],
+  tilt: number,
+  ranks: readonly RankSpec[],
+  f0: number,
+): Partial[] {
+  const contributions = [
+    ...partialsFor(levels),
+    ...ranks.flatMap((rank) => rankPartials(rank, f0)),
+  ];
+  return normalizePartials(applyTilt(sumPartials(contributions), tilt));
+}

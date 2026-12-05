@@ -1,7 +1,11 @@
 import { midiToFrequency } from "../../core/music/theory";
 import type { GNode, Params } from "../../core/graph/types";
 import type { EnginePort, NoteEv } from "../types";
-import { buildPartials } from "../organ/pipe-partials";
+import {
+  buildPartials,
+  buildPartialsWithRanks,
+  type RankSpec,
+} from "../organ/pipe-partials";
 import { BaseRuntimeNode, num } from "./base";
 
 /**
@@ -15,6 +19,35 @@ export const REGISTRATIONS: Record<string, readonly number[]> = {
   flute: [2, 8, 0, 3, 0, 1, 0, 0],
   reed: [4, 8, 6, 8, 6, 7, 5, 4],
   plenum: [8, 8, 5, 7, 4, 6, 3, 4],
+  mixture: [0, 4, 0, 6, 4, 8, 6, 8],
+  tutti: [8, 8, 6, 8, 6, 8, 5, 8],
+};
+
+/** Mixture ranks: high flue pipes (2′, 1⅓′, 1′) that break back by octave. */
+const MIXTURE_RANKS: readonly RankSpec[] = [
+  { ratio: 4, level: 0.55, harmonics: [1, 0.35, 0.12], breakAboveHz: 5200 },
+  { ratio: 6, level: 0.38, harmonics: [1, 0.3], breakAboveHz: 5200 },
+  { ratio: 8, level: 0.3, harmonics: [1, 0.25], breakAboveHz: 5200 },
+];
+
+/** Reed rank: long, slowly decaying harmonic series at 8′. */
+const REED_RANK: RankSpec = {
+  ratio: 1,
+  level: 0.5,
+  harmonics: [1, 0.72, 0.55, 0.48, 0.4, 0.34, 0.28, 0.22],
+};
+
+/** Pedal rank: 32′ + 16′ weight, only for low notes (see PEDAL_MAX_MIDI). */
+const PEDAL_RANK: RankSpec = { ratio: 0.25, level: 1, harmonics: [1, 0.45] };
+const PEDAL_MAX_MIDI = 50;
+
+/** Extra ranks per registration, summed with the drawbar partials. */
+export const REGISTRATION_RANKS: Record<string, readonly RankSpec[]> = {
+  principal: [MIXTURE_RANKS[0] as RankSpec],
+  plenum: MIXTURE_RANKS,
+  reed: [REED_RANK],
+  mixture: MIXTURE_RANKS,
+  tutti: [REED_RANK, ...MIXTURE_RANKS],
 };
 
 /** Hard cap on simultaneously sounding voices per organ node. */
@@ -243,10 +276,19 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const c = this.ctx;
     const p = this.params;
     const levels = REGISTRATIONS[p.reg as string] ?? REGISTRATIONS.diapason ?? [];
-    const partials = buildPartials(levels, num(p, "tilt"));
-    if (partials.length === 0) return;
-
     const f0 = midiToFrequency(ev.midi); // 8′ fundamental
+    // Extra ranks (mixture/reed per registration, pedal 32′ for low
+    // notes) are summed with the drawbars before normalization.
+    const ranks: RankSpec[] = [...(REGISTRATION_RANKS[p.reg as string] ?? [])];
+    const pedal = num(p, "pedal");
+    if (pedal > 0.01 && ev.midi <= PEDAL_MAX_MIDI) {
+      ranks.push({ ...PEDAL_RANK, level: pedal });
+    }
+    const partials =
+      ranks.length > 0
+        ? buildPartialsWithRanks(levels, num(p, "tilt"), ranks, f0)
+        : buildPartials(levels, num(p, "tilt"));
+    if (partials.length === 0) return;
     const atk = Math.max(0.02, num(p, "attack"));
     const rel = Math.max(0.1, num(p, "release"));
     const amp = VOICE_AMP * ev.vel;

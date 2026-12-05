@@ -65,6 +65,16 @@ src/
 Правила слоёв и конвенции описаны в [AGENTS.md](AGENTS.md).
 Ключевые архитектурные решения — в [docs/adr/](docs/adr/).
 
+## Экосистема LABS
+
+Проект — участник экосистемы **LABS** вместе с родственным
+[organ.lab.proto-2](https://github.com/Ulyanique/organ.lab.proto-2):
+общие решения берутся из LABS (пакеты, практики, стандарты на Drive
+в папке `arena.ai/LABS`), опыт возвращается заметками обмена в
+[`docs/exchange/`](docs/exchange/), а предложения по развитию
+экосистемы приветствуются. Договорённости, статус adoption и вклад
+проекта — в [`docs/labs.md`](docs/labs.md).
+
 ## Версионирование
 
 Приложение следует [Semantic Versioning 2.0.0](https://semver.org):

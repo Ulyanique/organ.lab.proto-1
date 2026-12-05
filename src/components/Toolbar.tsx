@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parsePatchText, patchFileName, patchShareUrl } from "@/core/graph/patch-codec";
 import { PRESETS } from "@/core/graph/presets";
 import type { Graph } from "@/core/graph/types";
 import { downloadTextFile } from "@/lib/download";
 import { serializeGraph } from "@/core/graph/persistence";
+import { TOOL_ACTION_EVENT } from "@/lib/context-menu";
 
 interface ToolbarProps {
   /** Current graph, for export/share. */
@@ -14,6 +15,8 @@ interface ToolbarProps {
   onResetView: () => void;
   /** Called after a successful file export (baseline for the dirty flag). */
   onExported?: () => void;
+  /** Opens the menu of a bar button, anchored in the top bar. */
+  onMenu?: (tool: "patch" | "view" | "help", anchor: HTMLElement) => void;
 }
 
 type Notice = { kind: "ok" | "error"; text: string } | null;
@@ -29,6 +32,7 @@ export function Toolbar({
   onHelp,
   onResetView,
   onExported,
+  onMenu,
 }: ToolbarProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<Notice>(null);
@@ -75,17 +79,61 @@ export function Toolbar({
     }
   };
 
+  // Strict, square, monochrome: same visual language as the top bar. On a
+  // coarse pointer (touch) the controls grow to a 44 px target.
   const btn =
-    "rounded-md border border-stone-700 bg-stone-800/80 px-3 py-1.5 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/60 hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-amber-300";
+    "border border-[#333] px-3 py-1.5 text-[11px] tracking-[0.04em] text-stone-300 transition-colors hover:border-[#777] hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+
+  /** Menu actions are the same functions the buttons call. */
+  useEffect(() => {
+    const onToolAction = (e: Event) => {
+      const action = (e as CustomEvent<string>).detail;
+      switch (action) {
+        case "tool.export":
+          handleExport();
+          break;
+        case "tool.import":
+          fileRef.current?.click();
+          break;
+        case "tool.share":
+          void handleShare();
+          break;
+        case "tool.help":
+          onHelp();
+          break;
+        default:
+          break; // presets are a native <select>, reachable in the bar itself
+      }
+    };
+    window.addEventListener(TOOL_ACTION_EVENT, onToolAction);
+    return () => window.removeEventListener(TOOL_ACTION_EVENT, onToolAction);
+  });
+
+  /** Right click, long press or `⋯`: the same menu as the context one. */
+  const bindMenu = (tool: "patch" | "view" | "help") => ({
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onMenu?.(tool, e.currentTarget);
+    },
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse" || e.button !== 0) return;
+      const el = e.currentTarget;
+      const timer = window.setTimeout(() => onMenu?.(tool, el), 550);
+      const cancel = () => window.clearTimeout(timer);
+      window.addEventListener("pointerup", cancel, { once: true });
+      window.addEventListener("pointercancel", cancel, { once: true });
+    },
+  });
 
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="hidden flex-wrap items-center justify-end gap-2 sm:flex">
         <label className="flex items-center gap-1.5 text-[11px] text-stone-400">
           Пресет
           <select
             aria-label="Фабричный пресет"
-            className="rounded-md border border-stone-700 bg-stone-800/80 px-2 py-1.5 text-xs text-stone-200 focus-visible:outline-2 focus-visible:outline-amber-300"
+            className="h-[30px] border border-[#333] bg-[#0d0d0d] px-2 text-[11px] text-stone-200 focus-visible:outline-2 focus-visible:outline-amber-300 pointer-coarse:h-11 pointer-coarse:min-w-11"
             value=""
             onChange={(e) => handlePreset(e.target.value)}
           >
@@ -99,13 +147,28 @@ export function Toolbar({
             ))}
           </select>
         </label>
-        <button type="button" className={btn} onClick={handleExport}>
+        <button
+          type="button"
+          className={btn}
+          onClick={handleExport}
+          {...bindMenu("patch")}
+        >
           Экспорт файла
         </button>
-        <button type="button" className={btn} onClick={() => fileRef.current?.click()}>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => fileRef.current?.click()}
+          {...bindMenu("patch")}
+        >
           Импорт файла
         </button>
-        <button type="button" className={btn} onClick={() => void handleShare()}>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => void handleShare()}
+          {...bindMenu("patch")}
+        >
           Поделиться ссылкой
         </button>
         <button
@@ -113,6 +176,7 @@ export function Toolbar({
           className={btn}
           onClick={onResetView}
           title="Сбросить вид канваса (Shift+F)"
+          {...bindMenu("view")}
         >
           Вид
         </button>
@@ -121,26 +185,27 @@ export function Toolbar({
           className={btn}
           onClick={onHelp}
           title="Справка по горячим клавишам (?)"
+          {...bindMenu("help")}
         >
           ?
         </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          aria-label="Файл патча для импорта"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void handleImportFile(file);
-            e.target.value = "";
-          }}
-        />
       </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        aria-label="Файл патча для импорта"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleImportFile(file);
+          e.target.value = "";
+        }}
+      />
       {notice && (
         <div
           role="status"
-          className={`rounded-md border px-3 py-1.5 text-xs ${
+          className={`border px-3 py-1.5 text-[11px] ${
             notice.kind === "ok"
               ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-200"
               : "border-red-500/40 bg-red-950/60 text-red-200"

@@ -52,6 +52,7 @@ export const CableLayer = memo(function CableLayer({
           <g key={cable.id}>
             <path
               className="cable-hit"
+              data-edge-id={cable.id}
               d={cable.d}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onRemoveEdge(cable.id)}

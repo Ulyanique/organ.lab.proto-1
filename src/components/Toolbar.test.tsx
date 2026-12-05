@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultGraph } from "@/core/graph/default-graph";
+import { TOOL_ACTION_EVENT } from "@/lib/context-menu";
 import { Toolbar } from "./Toolbar";
 
 function setup() {
@@ -85,5 +86,53 @@ describe("Toolbar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Вид" }));
     expect(onHelp).toHaveBeenCalledTimes(1);
     expect(onResetView).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Toolbar context menus", () => {
+  function mount(onMenu = vi.fn()) {
+    const onHelp = vi.fn();
+    render(
+      <Toolbar
+        graph={defaultGraph()}
+        onReplace={vi.fn()}
+        onHelp={onHelp}
+        onResetView={vi.fn()}
+        onMenu={onMenu}
+      />,
+    );
+    return { onMenu, onHelp };
+  }
+
+  it("asks the canvas for the menu on right click, with that tool", () => {
+    const { onMenu } = mount();
+    const view = screen.getByRole("button", { name: "Вид" });
+    expect(fireEvent.contextMenu(view)).toBe(false); // browser menu suppressed
+    expect(onMenu).toHaveBeenCalledWith("view", view);
+  });
+
+  it("opens a menu on a touch long press but not on a mouse press", () => {
+    vi.useFakeTimers();
+    try {
+      const { onMenu } = mount();
+      const help = screen.getByRole("button", { name: "?" });
+      fireEvent.pointerDown(help, { pointerType: "mouse", button: 0 });
+      vi.advanceTimersByTime(700);
+      expect(onMenu).not.toHaveBeenCalled();
+      fireEvent.pointerDown(help, { pointerType: "touch", button: 0 });
+      vi.advanceTimersByTime(700);
+      expect(onMenu).toHaveBeenCalledWith("help", help);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("runs the action of a menu entry it owns", () => {
+    const { onHelp } = mount();
+    fireEvent(window, new CustomEvent(TOOL_ACTION_EVENT, { detail: "tool.help" }));
+    expect(onHelp).toHaveBeenCalledTimes(1);
+    // Unknown actions are ignored instead of throwing.
+    fireEvent(window, new CustomEvent(TOOL_ACTION_EVENT, { detail: "view.fit" }));
+    expect(onHelp).toHaveBeenCalledTimes(1);
   });
 });

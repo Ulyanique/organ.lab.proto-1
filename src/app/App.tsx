@@ -72,6 +72,16 @@ export default function App() {
     canvasRef.current?.fitToNodes(graph.nodes);
   }, [graph.nodes]);
 
+  /** Duplicate a node just to the right of the original (context menu). */
+  const duplicateNode = useCallback(
+    (id: string) => {
+      const source = graph.nodes.find((n) => n.id === id);
+      if (!source) return;
+      addNodeAt(source.type, source.x + NODE_W + 24, source.y);
+    },
+    [graph.nodes, addNodeAt],
+  );
+
   const zoomIn = useCallback(() => canvasRef.current?.zoomIn(), []);
   const zoomOut = useCallback(() => canvasRef.current?.zoomOut(), []);
 
@@ -118,6 +128,7 @@ export default function App() {
         onReset={reset}
         onUndo={undo}
         onRedo={redo}
+        onMore={(anchor) => canvasRef.current?.openViewMenu(anchor)}
       />
       <div className="flex shrink-0 justify-end border-b border-[#1d1d1d] px-4 py-2">
         <Toolbar
@@ -126,6 +137,7 @@ export default function App() {
           onHelp={() => setHelpOpen(true)}
           onResetView={fit}
           onExported={() => setBaseline(JSON.stringify(graph))}
+          onMenu={(tool, anchor) => canvasRef.current?.openToolMenu(tool, anchor)}
         />
       </div>
       <main className="flex min-h-0 flex-1 flex-col" aria-label="Патч-холст">
@@ -139,6 +151,9 @@ export default function App() {
           onRemoveEdge={removeEdge}
           onParam={setParam}
           onDelete={removeNode}
+          onDuplicate={duplicateNode}
+          canUndo={canUndo}
+          canRedo={canRedo}
         />
       </main>
       <Footer />

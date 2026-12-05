@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createNode } from "../core/graph/graph-ops";
 import type { Graph } from "../core/graph/types";
@@ -166,5 +166,143 @@ describe("Canvas interactions", () => {
     fireEvent.pointerUp(window, { clientX: 260, clientY: 40 });
     // No input port under the cursor in jsdom → no connection, no crash.
     expect(handlers.onConnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("Canvas context menu", () => {
+  const handlers = () => ({
+    onMoveNode: vi.fn(),
+    onConnect: vi.fn(),
+    onBringToFront: vi.fn(),
+    onRemoveEdge: vi.fn(),
+    onParam: vi.fn(),
+    onDelete: vi.fn(),
+    onDuplicate: vi.fn(),
+  });
+
+  function mount(extra: Record<string, unknown> = {}) {
+    const graph: Graph = {
+      nodes: [createNode("scale", 0, 0, "sc"), createNode("organ", 300, 100, "org")],
+      edges: [],
+    };
+    const h = { ...handlers(), ...extra };
+    const utils = render(<Canvas graph={graph} running={false} canUndo canRedo {...h} />);
+    return { ...utils, handlers: h };
+  }
+
+  it("opens on right click over a node and blocks the browser menu", () => {
+    const { container, handlers } = mount();
+    const node = container.querySelector('[data-node-id="org"]');
+    if (!node) throw new Error("node not found");
+    const notCancelled = fireEvent.contextMenu(node, { clientX: 120, clientY: 140 });
+    expect(notCancelled).toBe(false); // preventDefault ran
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.getByText("Удалить ноду")).toBeTruthy();
+    fireEvent.click(screen.getByText("Удалить ноду"));
+    expect(handlers.onDelete).toHaveBeenCalledWith("org");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens on right click over empty canvas with canvas actions", () => {
+    const { container } = mount();
+    const canvas = container.querySelector("[data-canvas]") ?? container.firstChild;
+    if (!canvas) throw new Error("canvas not found");
+    fireEvent.contextMenu(canvas, { clientX: 20, clientY: 30 });
+    expect(screen.getByText("Добавить ноду…")).toBeTruthy();
+  });
+
+  it("duplicates a node through the menu", () => {
+    const { container, handlers } = mount();
+    const node = container.querySelector('[data-node-id="sc"]');
+    fireEvent.contextMenu(node as Element, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByText("Дублировать"));
+    expect(handlers.onDuplicate).toHaveBeenCalledWith("sc");
+  });
+
+  it("closes on Escape without running an action", () => {
+    const { container, handlers } = mount();
+    fireEvent.contextMenu(container.querySelector('[data-node-id="org"]') as Element, {
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(handlers.onDelete).not.toHaveBeenCalled();
+  });
+
+  it("moves the cursor with arrows and runs the focused item on Enter", () => {
+    const { container, handlers } = mount();
+    fireEvent.contextMenu(container.querySelector('[data-node-id="org"]') as Element, {
+      clientX: 10,
+      clientY: 10,
+    });
+    const menu = screen.getByRole("menu");
+    // Down x3 = Дублировать (front, fit, duplicate).
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    fireEvent.keyDown(menu, { key: "Enter" });
+    expect(handlers.onDuplicate).toHaveBeenCalledWith("org");
+  });
+
+  it("opens from the keyboard context-menu key and disables history without it", () => {
+    const { container } = mount({ canUndo: false, canRedo: false });
+    const node = container.querySelector('[data-node-id="org"]') as Element;
+    fireEvent.focus(node); // the node menu acts on the focused node
+    fireEvent.keyDown(node, { key: "ContextMenu" });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    const undo = screen.getByText("Отменить").closest("button");
+    expect(undo?.disabled).toBe(true);
+  });
+
+  it("opens on a long press (touch) and not on a plain tap", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = mount();
+      const node = container.querySelector('[data-node-id="org"]') as Element;
+      fireEvent.pointerDown(node, {
+        button: 0,
+        clientX: 90,
+        clientY: 90,
+        pointerType: "touch",
+      });
+      fireEvent.pointerUp(node, {
+        button: 0,
+        clientX: 90,
+        clientY: 90,
+        pointerType: "touch",
+      });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.pointerDown(node, {
+        button: 0,
+        clientX: 90,
+        clientY: 90,
+        pointerType: "touch",
+      });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.getByRole("menu")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels the long press when the finger drags", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = mount();
+      const node = container.querySelector('[data-node-id="org"]') as Element;
+      fireEvent.pointerDown(node, {
+        button: 0,
+        clientX: 90,
+        clientY: 90,
+        pointerType: "touch",
+      });
+      fireEvent.pointerMove(window, { clientX: 160, clientY: 160, pointerType: "touch" });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

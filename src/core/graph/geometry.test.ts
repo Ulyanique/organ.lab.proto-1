@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cablePath, fitView, pinchView, screenToWorld, zoomAt } from "./geometry";
 import { createNode } from "./graph-ops";
-import { nodeHeight, outPos, inPos } from "./layout";
+import { NODE_W, nodeHeight, outPos, inPos } from "./layout";
 
 describe("layout", () => {
   it("computes node height from the definition", () => {
@@ -112,5 +112,33 @@ describe("pinchView", () => {
     expect(next.k).toBe(1.6); // MAX_SCALE
     expect(next.x).toBeCloseTo(260 - 100 * 1.6);
     expect(next.y).toBeCloseTo(180 - 50 * 1.6);
+  });
+});
+
+describe("fitView when the minimum scale wins", () => {
+  const one = (x: number, y: number) => [createNode("output", x, y, "a")];
+
+  it("pins the left edge to the padding when the patch overflows at minScale", () => {
+    const view = fitView(one(0, 0), 390, 844, 48, 8) as {
+      x: number;
+      y: number;
+      k: number;
+    };
+    expect(view.k).toBe(8);
+    // The node starts at the padding edge, not off-screen.
+    expect(view.x + 0 * view.k).toBe(48);
+  });
+
+  it("centres the axis that still fits", () => {
+    const node = createNode("output", 100, 100, "a");
+    const view = fitView([node], 390, 844, 48, 0.5) as {
+      x: number;
+      y: number;
+      k: number;
+    };
+    const left = view.x + node.x * view.k;
+    const right = view.x + (node.x + NODE_W) * view.k;
+    expect(left).toBeCloseTo(390 - right); // equal margins
+    expect(left).toBeGreaterThan(0); // and nothing is clipped
   });
 });

@@ -13,16 +13,16 @@
  * this works on plain Debian/Ubuntu without root or apt.
  *
  * Per viewport: no page errors / console.error, no horizontal scroll,
- * factory patch rendered (ГАММА / ОРГАН / ВЫХОД), transport present.
+ * factory patch rendered AND fully on screen, transport present, context
+ * menu opens (right click, and long press on the touch profiles) and closes
+ * on Escape, overflow `⋯` present when the bar is folded.
+ * The two phone viewports run as touch devices (`hasTouch`, `isMobile`) and
+ * gate the LABS coarse-pointer rule: every visible control ≥ 44×44 CSS px.
  * Screenshots land in `artifacts/browser/` for eyeball review and are
  * NOT committed (canon rule). Optional pixel baseline:
  *   --save-baseline <dir>   write PNGs to <dir> (commit-worthy only with
  *                           the environment recorded, see docs/browser-testing.md)
  *   --baseline <dir>        byte-compare against <dir> (same-env only)
- *
- * Known deviation: QA-02 asks for ≥44px touch targets; this dense
- * desktop-first header is smaller — sizes are measured and reported,
- * not gated (docs/browser-testing.md).
  *
  * Exit: 0 pass, 1 check failures, 2 infrastructure problem.
  */
@@ -47,13 +47,17 @@ const distDir = flagValue("--static") ?? join(root, "dist");
 const baselineDir = flagValue("--baseline");
 const saveBaselineDir = flagValue("--save-baseline");
 
+/**
+ * `touch` profiles emulate a phone: `hasTouch` makes `(pointer: coarse)`
+ * match, which is what the LABS 44 px rule and the layout key off.
+ */
 const VIEWPORTS = [
-  [360, 780],
-  [780, 360],
-  [768, 1024],
-  [1024, 768],
-  [1440, 900],
-  [1920, 1080],
+  [360, 780, true],
+  [780, 360, true],
+  [768, 1024, false],
+  [1024, 768, false],
+  [1440, 900, false],
+  [1920, 1080, false],
 ];
 
 const MIME = {
@@ -151,9 +155,13 @@ async function main() {
   }
 
   try {
-    for (const [width, height] of VIEWPORTS) {
-      const label = `${width}×${height}`;
-      const context = await browser.newContext({ viewport: { width, height } });
+    for (const [width, height, touch] of VIEWPORTS) {
+      const label = `${width}×${height}${touch ? " touch" : ""}`;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        hasTouch: touch,
+        isMobile: touch,
+      });
       const page = await context.newPage();
       const consoleErrors = [];
       const pageErrors = [];
@@ -192,34 +200,114 @@ async function main() {
         await page.getByRole("button", { name: "ПУСК" }).isVisible(),
       );
 
-      // Readability gate: on a phone the fitted patch used to shrink to an
-      // unreadable smudge (k≈0.12). Fitting now honours a legible floor.
-      const scale = await page.evaluate(() => {
-        const el = document.querySelector("[data-node-id]");
-        const t = el?.parentElement ? getComputedStyle(el.parentElement).transform : "";
+      // Fit gate: the whole patch must be on screen. On a phone the factory
+      // patch is ~5× the viewport, so the fit goes below the interactive
+      // zoom floor (FIT_MIN_SCALE) rather than cropping the last nodes —
+      // the old floor left ВЫХОД half off-screen.
+      const fit = await page.evaluate(() => {
+        const layer = document.querySelector("[data-node-id]")?.parentElement;
+        const t = layer ? getComputedStyle(layer).transform : "";
         const m = /matrix\(([^,]+),/.exec(t ?? "");
-        return m ? Number(m[1]) : 1;
+        const rects = [...document.querySelectorAll("[data-node-id]")].map((el) =>
+          el.getBoundingClientRect(),
+        );
+        return {
+          k: m ? Number(m[1]) : 1,
+          minX: Math.min(...rects.map((r) => r.left)),
+          maxX: Math.max(...rects.map((r) => r.right)),
+          minY: Math.min(...rects.map((r) => r.top)),
+          maxY: Math.max(...rects.map((r) => r.bottom)),
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+        };
       });
-      const minScale = width < 600 || height < 600 ? 0.3 : 0.2;
+      const onScreen =
+        fit.minX >= -0.5 &&
+        fit.minY >= -0.5 &&
+        fit.maxX <= fit.vw + 0.5 &&
+        fit.maxY <= fit.vh + 0.5;
       check(
-        `${label}: patch drawn legibly (scale ≥ ${minScale})`,
-        scale >= minScale - 0.001,
-        `scale ${scale.toFixed(2)}`,
+        `${label}: whole patch on screen`,
+        onScreen,
+        `x ${fit.minX.toFixed(0)}..${fit.maxX.toFixed(0)} of ${fit.vw}, y ${fit.minY.toFixed(0)}..${fit.maxY.toFixed(0)} of ${fit.vh}`,
+      );
+      check(
+        `${label}: patch scale above the fit floor`,
+        fit.k >= 0.05 - 0.001,
+        `scale ${fit.k.toFixed(3)}`,
       );
 
-      // Report (do not gate) the smallest interactive target — see header note.
-      const minTarget = await page.evaluate(() => {
-        const els = [...document.querySelectorAll("button, select")];
-        const boxes = els
-          .map((el) => el.getBoundingClientRect())
-          .filter((r) => r.width > 0 && r.height > 0);
-        return boxes.length
-          ? Math.min(...boxes.map((r) => Math.min(r.width, r.height)))
-          : 0;
-      });
-      console.log(
-        `INFO  ${label}: smallest interactive target ${minTarget.toFixed(0)}px`,
+      // Context menu: right click on a node (mouse) / long press (touch).
+      // Press the header strip, not the centre: on a phone the fitted node is
+      // ~35 px tall and its centre lands on a parameter control, whose own
+      // pointer handler (correctly) stops the press from starting a drag.
+      if (touch) {
+        const box = await page.locator("[data-node-id]").first().boundingBox();
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: box.x + 12, y: box.y + 4 }],
+        });
+        const opened = await page
+          .getByRole("menu")
+          .waitFor({ state: "visible", timeout: 3000 })
+          .then(() => true)
+          .catch(() => false);
+        check(`${label}: long press opens the node menu`, opened);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+      } else {
+        await page.locator("[data-node-id]").first().click({ button: "right" });
+        check(
+          `${label}: right click opens the node menu`,
+          await page.getByRole("menu").isVisible(),
+        );
+      }
+      // Measure before the touch ends: releasing a long press may dismiss it.
+      const menuBox = await page.getByRole("menu").boundingBox();
+      check(
+        `${label}: menu fits the viewport`,
+        !!menuBox &&
+          menuBox.x >= 0 &&
+          menuBox.y >= 0 &&
+          menuBox.x + menuBox.width <= width + 0.5 &&
+          menuBox.y + menuBox.height <= height + 0.5,
+        menuBox ? `${Math.round(menuBox.width)}×${Math.round(menuBox.height)}` : "no box",
       );
+      await page.keyboard.press("Escape");
+      check(
+        `${label}: Escape closes the menu`,
+        (await page.getByRole("menu").count()) === 0,
+      );
+
+      // On compact screens everything that does not fit folds into `⋯`.
+      if (width < 1024) {
+        check(
+          `${label}: overflow menu button present`,
+          await page.getByRole("button", { name: "Ещё" }).isVisible(),
+        );
+      }
+
+      if (touch) {
+        // LABS coarse-pointer rule, gated on the touch profiles only.
+        const smallTargets = await page.evaluate(() =>
+          [...document.querySelectorAll("header button, footer button, .tbtn")]
+            .map((el) => ({ el, r: el.getBoundingClientRect() }))
+            .filter(({ r }) => r.width > 0 && r.height > 0)
+            .filter(({ r }) => r.width < 43.5 || r.height < 43.5)
+            .map(
+              ({ el, r }) =>
+                `${el.textContent.trim().slice(0, 10) || el.tagName} ${Math.round(r.width)}×${Math.round(r.height)}`,
+            ),
+        );
+        check(
+          `${label}: touch targets ≥ 44×44`,
+          smallTargets.length === 0,
+          smallTargets.join(", "),
+        );
+      }
 
       const shot = await page.screenshot();
       const shotName = `${width}x${height}.png`;

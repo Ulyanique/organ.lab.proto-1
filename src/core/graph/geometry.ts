@@ -9,8 +9,16 @@ export interface View {
   k: number;
 }
 
+/** Interactive zoom floor: below this the controls stop making sense. */
 export const MIN_SCALE = 0.3;
 export const MAX_SCALE = 1.6;
+/**
+ * Floor for `fitView`. Fitting is a different promise from zooming: the whole
+ * patch must be on screen, so on a phone (where the factory patch is ~5× the
+ * viewport) it is allowed to go below `MIN_SCALE` instead of cropping the last
+ * nodes. Interactive zoom then starts from there without a jump.
+ */
+export const FIT_MIN_SCALE = 0.05;
 
 /** Screen point (relative to the canvas origin) → world point. */
 export function screenToWorld(
@@ -23,7 +31,12 @@ export function screenToWorld(
 
 /** Zoom by a wheel delta, keeping the world point under the cursor fixed. */
 export function zoomAt(view: View, sx: number, sy: number, deltaY: number): View {
-  const k = clamp(view.k * Math.exp(-deltaY * 0.0012), MIN_SCALE, MAX_SCALE);
+  // A view fitted below MIN_SCALE may zoom back in, but never out further.
+  const k = clamp(
+    view.k * Math.exp(-deltaY * 0.0012),
+    Math.min(MIN_SCALE, view.k),
+    MAX_SCALE,
+  );
   return {
     k,
     x: sx - ((sx - view.x) / view.k) * k,
@@ -43,7 +56,7 @@ export function pinchView(
   sy: number,
   factor: number,
 ): View {
-  const k = clamp(base.k * factor, MIN_SCALE, MAX_SCALE);
+  const k = clamp(base.k * factor, Math.min(MIN_SCALE, base.k), MAX_SCALE);
   return { k, x: sx - anchor.x * k, y: sy - anchor.y * k };
 }
 
@@ -84,11 +97,21 @@ export function fitView(
     (viewportHeight - padding * 2) / height,
   );
   const safeK = Math.max(k, minScale);
-  return {
-    k: safeK,
-    x: (viewportWidth - width * safeK) / 2 - x0 * safeK,
-    y: (viewportHeight - height * safeK) / 2 - y0 * safeK,
-  };
+  // When the minimum scale wins, the patch no longer fits: centre it on the
+  // axis that overflows and pin the top-left edge on the axis that does not,
+  // so no node is ever pushed off-screen (the old centring put the left part
+  // of the patch at negative x on a phone).
+  const scaledWidth = width * safeK;
+  const scaledHeight = height * safeK;
+  const x =
+    scaledWidth <= viewportWidth
+      ? (viewportWidth - scaledWidth) / 2 - x0 * safeK
+      : padding - x0 * safeK;
+  const y =
+    scaledHeight <= viewportHeight
+      ? (viewportHeight - scaledHeight) / 2 - y0 * safeK
+      : padding - y0 * safeK;
+  return { k: safeK, x, y };
 }
 
 /** Cubic Bézier path for a cable between two world points. */

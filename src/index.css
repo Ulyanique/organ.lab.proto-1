@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Strict UI / LABS: interaction depends on the input device, not the width.
+   Tailwind v4 ships hover/pointer variants for `hover:` only, so the
+   coarse/fine pointer variants used by the header and the context menu
+   are declared here — without this they silently compile to nothing. */
+@custom-variant pointer-coarse (@media (pointer: coarse));
+@custom-variant pointer-fine (@media (pointer: fine));
+
 :root {
   color-scheme: dark;
 }
@@ -140,4 +147,17 @@ input:focus-visible {
 .tbtn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Coarse pointer (finger): every control gets a ≥44 px touch target, as
+   required by the LABS UI rule, without changing the desktop density. */
+/* LABS touch target: 44×44 CSS px on coarse pointers (compact screens keep
+   the same density, they only get taller targets — no separate mobile UI). */
+@media (pointer: coarse) {
+  .tbtn {
+    height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+    font-size: 10px;
+  }
 }

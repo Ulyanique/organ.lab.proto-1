@@ -12,6 +12,10 @@ interface Props {
   running: boolean;
   /** Keyboard focus (Delete/arrows act on the focused node). */
   focused: boolean;
+  /** Touch equivalent of a right click: fires after a long press. */
+  onLongPress?: (x: number, y: number) => void;
+  /** Explicit "⋯" affordance so the menu is reachable without gestures. */
+  onOpenMenu?: (x: number, y: number) => void;
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
@@ -30,6 +34,8 @@ export const NodeView = memo(function NodeView({
   wireType,
   running,
   focused,
+  onLongPress,
+  onOpenMenu,
   onHeaderDown,
   onPortDown,
   onParam,
@@ -78,6 +84,36 @@ export const NodeView = memo(function NodeView({
       role="group"
       aria-label={def.title}
       data-node-id={node.id}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        // Touch/pen: hold to open the node menu. A mouse does not need this
+        // (right click and the Focus key already work), and a press that
+        // turns into a drag must not open it, so both paths are cancelled.
+        if (e.pointerType === "mouse") return;
+        const { clientX, clientY } = e;
+        const cancel = () => {
+          window.clearTimeout(timer);
+          window.removeEventListener("pointerup", cancel);
+          window.removeEventListener("pointercancel", cancel);
+          window.removeEventListener("pointermove", cancel);
+        };
+        const timer = window.setTimeout(() => {
+          cancel();
+          onLongPress?.(clientX, clientY);
+        }, 550);
+        window.addEventListener("pointerup", cancel);
+        window.addEventListener("pointercancel", cancel);
+        window.addEventListener("pointermove", (ev) => {
+          if (Math.abs(ev.clientX - clientX) > 6 || Math.abs(ev.clientY - clientY) > 6) {
+            cancel();
+          }
+        });
+      }}
+      onContextMenu={(e) => {
+        // Long press on Android/Chrome fires a native context menu; the
+        // canvas replaces it with ours.
+        e.preventDefault();
+      }}
       onFocus={() => onFocusNode(node.id)}
       onBlur={(e) => {
         // Only clear focus when it leaves the node entirely (not into a control).
@@ -97,6 +133,18 @@ export const NodeView = memo(function NodeView({
         <span className="flex-1 truncate text-[10px] tracking-[0.22em] text-[#e6e6e6]">
           {def.title}
         </span>
+        <button
+          className="flex h-6 w-6 shrink-0 items-center justify-center text-[11px] leading-none text-[#9a9a9a] hover:text-white"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            onOpenMenu?.(r.right, r.bottom + 4);
+          }}
+          title="Действия"
+          aria-label={`Действия: ${def.title}`}
+        >
+          ⋯
+        </button>
         <button
           // 24×24 target (Lighthouse `target-size`): the glyph stays 16 px,
           // the touch area around it is larger.

@@ -127,6 +127,21 @@ describe("Toolbar context menus", () => {
     }
   });
 
+  it("loads a preset chosen in the compact menu", () => {
+    const onReplace = vi.fn();
+    render(
+      <Toolbar
+        graph={defaultGraph()}
+        onReplace={onReplace}
+        onHelp={vi.fn()}
+        onResetView={vi.fn()}
+      />,
+    );
+    fireEvent(window, new CustomEvent(TOOL_ACTION_EVENT, { detail: "preset.timbre" }));
+    expect(onReplace).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status").textContent).toContain("Тембровый этюд");
+  });
+
   it("runs the action of a menu entry it owns", () => {
     const { onHelp } = mount();
     fireEvent(window, new CustomEvent(TOOL_ACTION_EVENT, { detail: "tool.help" }));

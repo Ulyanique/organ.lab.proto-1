@@ -42,15 +42,16 @@ describe("buildMenu", () => {
   });
 
   it("offers only view and history for the compact header menu", () => {
-    const ids = buildMenu({ kind: "canvas" }, { ...ctx, viewOnly: true }).map(
-      (i) => i.id,
-    );
+    const ids = buildMenu(
+      { kind: "canvas" },
+      { ...ctx, viewOnly: true, presets: [{ id: "timbre", title: "Тембровый этюд" }] },
+    ).map((i) => i.id);
     expect(ids).toEqual([
       "view.fit",
       "view.reset",
       "view.zoom-in",
       "view.zoom-out",
-      "tool.preset",
+      "preset.timbre",
       "tool.export",
       "tool.import",
       "tool.share",
@@ -70,8 +71,14 @@ describe("buildMenu", () => {
     expect(buildMenu({ kind: "tool", tool: "help" }, ctx).map((i) => i.id)).toEqual([
       "tool.help",
     ]);
+    expect(
+      buildMenu(
+        { kind: "tool", tool: "patch" },
+        { ...ctx, presets: [{ id: "timbre", title: "Тембровый этюд" }] },
+      ).map((i) => i.id),
+    ).toEqual(["preset.timbre", "tool.export", "tool.import", "tool.share"]);
+    // Without presets the menu still works (the bar may not pass them).
     expect(buildMenu({ kind: "tool", tool: "patch" }, ctx).map((i) => i.id)).toEqual([
-      "tool.preset",
       "tool.export",
       "tool.import",
       "tool.share",

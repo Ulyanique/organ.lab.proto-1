@@ -102,7 +102,9 @@ export function Toolbar({
           onHelp();
           break;
         default:
-          break; // presets are a native <select>, reachable in the bar itself
+          // `preset.<id>` from the compact `⋯` menu.
+          if (action?.startsWith("preset.")) handlePreset(action.slice("preset.".length));
+          break;
       }
     };
     window.addEventListener(TOOL_ACTION_EVENT, onToolAction);

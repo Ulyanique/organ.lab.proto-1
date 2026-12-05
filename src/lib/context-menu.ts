@@ -49,6 +49,12 @@ export interface MenuContext {
   canRedo: boolean;
   /** True when the menu is opened from a compact header (`⋯`), not a target. */
   viewOnly?: boolean;
+  /**
+   * Factory presets offered in the compact menu. On a narrow screen the
+   * interchange bar is folded away, so the presets must be reachable here —
+   * a menu entry that cannot be performed is worse than no entry.
+   */
+  presets?: readonly { id: string; title: string }[];
 }
 
 /**
@@ -80,8 +86,16 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
       { id: "view.reset", label: "Сбросить вид" },
       { id: "view.zoom-in", label: "Увеличить", hint: "+" },
       { id: "view.zoom-out", label: "Уменьшить", hint: "−" },
-      { id: "tool.preset", label: "Фабричные пресеты…", separatorBefore: true },
-      { id: "tool.export", label: "Экспорт файла" },
+      ...(context.presets ?? []).map((preset, index) => ({
+        id: `preset.${preset.id}`,
+        label: `Пресет: ${preset.title}`,
+        separatorBefore: index === 0,
+      })),
+      {
+        id: "tool.export",
+        label: "Экспорт файла",
+        separatorBefore: !context.presets?.length,
+      },
       { id: "tool.import", label: "Импорт файла" },
       { id: "tool.share", label: "Поделиться ссылкой" },
       { id: "tool.help", label: "Справка", hint: "?", separatorBefore: true },
@@ -99,8 +113,16 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
         { id: "view.zoom-out", label: "Уменьшить", hint: "−" },
       ];
     return [
-      { id: "tool.preset", label: "Фабричные пресеты…" },
-      { id: "tool.export", label: "Экспорт файла" },
+      ...(context.presets ?? []).map((preset, index) => ({
+        id: `preset.${preset.id}`,
+        label: `Пресет: ${preset.title}`,
+        separatorBefore: index === 0,
+      })),
+      {
+        id: "tool.export",
+        label: "Экспорт файла",
+        separatorBefore: !context.presets?.length,
+      },
       { id: "tool.import", label: "Импорт файла" },
       { id: "tool.share", label: "Поделиться ссылкой" },
     ];

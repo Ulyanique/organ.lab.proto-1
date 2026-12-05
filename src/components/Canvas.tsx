@@ -9,6 +9,7 @@ import {
   type Ref,
 } from "react";
 import { NODE_DEFS } from "../core/graph/node-defs";
+import { PRESETS } from "../core/graph/presets";
 import {
   FIT_MIN_SCALE,
   cablePath,
@@ -242,7 +243,6 @@ export function Canvas({
           if (nodeId) onDelete(nodeId);
           else if (target.kind === "edge") onRemoveEdge(target.edgeId);
           break;
-        case "tool.preset":
         case "tool.export":
         case "tool.import":
         case "tool.share":
@@ -269,6 +269,11 @@ export function Canvas({
           document.querySelector<HTMLButtonElement>("[data-palette-add]")?.focus();
           break;
         default:
+          // Tool-owned actions (file export/import, share, help, presets) are
+          // performed by the bar that owns them; unknown ids are ignored there.
+          if (action.startsWith("tool.") || action.startsWith("preset.")) {
+            window.dispatchEvent(new CustomEvent(TOOL_ACTION_EVENT, { detail: action }));
+          }
           break;
       }
     },
@@ -629,6 +634,7 @@ export function Canvas({
             canUndo,
             canRedo,
             viewOnly: menu.viewOnly,
+            presets: PRESETS,
           })}
           onSelect={runMenu}
           onClose={closeMenu}

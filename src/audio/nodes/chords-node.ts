@@ -1,4 +1,9 @@
-import { nextChordDegree, ROMAN_NUMERALS, voicingDegrees } from "../../core/music/chords";
+import {
+  leadVoicing,
+  nextChordInForm,
+  PHRASE_LENGTH,
+  ROMAN_NUMERALS,
+} from "../../core/music/chords";
 import { pitchClassName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
@@ -11,6 +16,8 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
   next: number;
   deg = 0;
   first = true;
+  phrasePos = 0;
+  prevDegrees: number[] = [];
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -33,12 +40,20 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
     while (this.next < until) {
       const t = this.next;
       const p = this.params;
-      const deg = nextChordDegree(this.deg, this.first, this.eng.rng);
+      const deg = nextChordInForm(
+        this.deg,
+        this.first,
+        this.phrasePos,
+        num(p, "form"),
+        this.eng.rng,
+      );
       this.first = false;
       this.deg = deg;
+      this.phrasePos = (this.phrasePos + 1) % PHRASE_LENGTH;
       const len = num(p, "length");
       const base = 7 * num(p, "octave");
-      const degs = voicingDegrees(p.voicing as string, deg);
+      const degs = leadVoicing(p.voicing as string, deg, this.prevDegrees);
+      this.prevDegrees = degs;
       const notes = degs.map((d) => sc.midi(d + base));
       const spread = num(p, "spread");
       const level = num(p, "level");

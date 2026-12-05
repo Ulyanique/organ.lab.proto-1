@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../../lib/rng";
-import { pickMelodyPosition } from "./melody";
+import {
+  generateMotif,
+  mutateMotif,
+  nearestChordTone,
+  pickMelodyPosition,
+} from "./melody";
 
 describe("pickMelodyPosition", () => {
   it("moves at most 4 scale degrees", () => {
@@ -51,5 +56,44 @@ describe("pickMelodyPosition", () => {
       if ([0, 2, 4].includes(degree)) chordHits++;
     }
     expect(chordHits / trials).toBeGreaterThan(0.45);
+  });
+});
+
+describe("motifs (release 4)", () => {
+  it("generateMotif starts at the anchor, steps ≤2 and leans home", () => {
+    const rng = mulberry32(4);
+    for (let trial = 0; trial < 50; trial++) {
+      const motif = generateMotif(rng, 6);
+      expect(motif).toHaveLength(6);
+      expect(motif[0]).toBe(0);
+      for (let i = 1; i < motif.length; i++) {
+        expect(Math.abs((motif[i] ?? 0) - (motif[i - 1] ?? 0))).toBeLessThanOrEqual(2);
+      }
+      const last = Math.abs(motif[motif.length - 1] ?? 0);
+      const beforeLast = Math.abs(motif[motif.length - 2] ?? 0);
+      expect(last).toBeLessThanOrEqual(beforeLast);
+    }
+  });
+
+  it("generateMotif is deterministic with a seeded rng", () => {
+    expect(generateMotif(mulberry32(8), 7)).toEqual(generateMotif(mulberry32(8), 7));
+  });
+
+  it("mutateMotif changes exactly one offset and keeps the anchor", () => {
+    const base = [0, 2, 4, 2, 0];
+    const mutated = mutateMotif(base, mulberry32(2));
+    expect(mutated).toHaveLength(base.length);
+    expect(mutated[0]).toBe(0);
+    const diffs = base.filter((v, i) => v !== mutated[i]).length;
+    expect(diffs).toBe(1);
+    expect(base).toEqual([0, 2, 4, 2, 0]); // input untouched
+  });
+
+  it("nearestChordTone lands on a chord tone within a few degrees", () => {
+    for (let pos = -7; pos <= 21; pos++) {
+      const near = nearestChordTone(pos, 0); // chord I tones: 0, 2, 4 (mod 7)
+      expect([0, 2, 4]).toContain(((near % 7) + 7) % 7);
+      expect(Math.abs(near - pos)).toBeLessThanOrEqual(3);
+    }
   });
 });

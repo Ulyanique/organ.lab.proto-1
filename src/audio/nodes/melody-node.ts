@@ -1,4 +1,9 @@
-import { pickMelodyPosition } from "../../core/music/melody";
+import {
+  generateMotif,
+  mutateMotif,
+  nearestChordTone,
+  pickMelodyPosition,
+} from "../../core/music/melody";
 import { noteName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
@@ -12,6 +17,9 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
   pos = 4;
   count = 0;
   phrase = 5;
+  motifSteps: number[] = [];
+  motifIdx = 0;
+  motifAnchor = 4;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -33,6 +41,29 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
     return this.pos;
   }
 
+  /** Start a phrase: keep the motif (mutated) or generate a fresh one. */
+  refreshMotif(chordDegree: number): void {
+    if (this.motifSteps.length === 0 || this.eng.rng() < 0.45) {
+      this.motifSteps = generateMotif(this.eng.rng, 5 + Math.floor(this.eng.rng() * 4));
+    } else {
+      this.motifSteps = mutateMotif(this.motifSteps, this.eng.rng);
+    }
+    this.motifAnchor = nearestChordTone(this.pos, chordDegree);
+    this.motifIdx = 0;
+  }
+
+  /** Next position: follow the motif with probability = `motif` param. */
+  pickWithMotif(chordDegree: number): number {
+    const motif = num(this.params, "motif");
+    if (motif > 0 && this.motifIdx < this.motifSteps.length && this.eng.rng() < motif) {
+      this.pos = this.motifAnchor + (this.motifSteps[this.motifIdx] ?? 0);
+      this.motifIdx++;
+      return this.pos;
+    }
+    if (this.motifIdx < this.motifSteps.length) this.motifIdx++;
+    return this.pick(chordDegree);
+  }
+
   tick(until: number): void {
     const sc = this.eng.scaleFor(this.node.id);
     const now = this.ctx.currentTime;
@@ -47,7 +78,8 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       const pace = num(p, "pace");
       this.count++;
       if (this.eng.rng() >= num(p, "rest")) {
-        const pos = this.pick(sc.chordDeg);
+        if (this.motifSteps.length === 0) this.refreshMotif(sc.chordDeg);
+        const pos = this.pickWithMotif(sc.chordDeg);
         const midi = sc.midi(pos + 7 * num(p, "octave"));
         this.eng.emit(
           this.node.id,
@@ -64,6 +96,7 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       if (this.count % this.phrase === 0) {
         gap += pace * rnd(this.eng.rng, 1.5, 4);
         this.phrase = 4 + Math.floor(this.eng.rng() * 6);
+        this.refreshMotif(sc.chordDeg);
       }
       this.next = t + gap;
     }

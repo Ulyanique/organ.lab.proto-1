@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../../lib/rng";
-import { CHORD_TRANSITIONS, nextChordDegree, voicingDegrees } from "./chords";
+import {
+  CHORD_TRANSITIONS,
+  leadVoicing,
+  nextChordDegree,
+  nextChordInForm,
+  voicingDegrees,
+} from "./chords";
 
 describe("voicingDegrees", () => {
   it("builds triads (with octave root) by default", () => {
@@ -49,5 +55,69 @@ describe("nextChordDegree", () => {
     const next = nextChordDegree(99, false, mulberry32(3));
     expect(next).toBeGreaterThanOrEqual(0);
     expect(next).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("nextChordInForm (release 4)", () => {
+  it("pulls phrase slots 6→dominant and 7→tonic when form applies", () => {
+    const zero = () => 0; // rng() < form always
+    expect(nextChordInForm(2, false, 6, 1, zero)).toBe(4);
+    expect(nextChordInForm(4, false, 7, 1, zero)).toBe(0);
+    expect(nextChordInForm(0, true, 7, 1, zero)).toBe(0); // first is always 0
+  });
+
+  it("never repeats the current chord at a cadence slot", () => {
+    const rng = mulberry32(5);
+    for (let i = 0; i < 200; i++) {
+      expect(nextChordInForm(4, false, 6, 1, rng)).not.toBe(4);
+      expect(nextChordInForm(0, false, 7, 1, rng)).not.toBe(0);
+    }
+  });
+
+  it("with form=0 behaves like the plain Markov walk", () => {
+    const rng = mulberry32(11);
+    let deg = 0;
+    for (let i = 0; i < 200; i++) {
+      const next = nextChordInForm(deg, false, i % 8, 0, rng);
+      expect(next).not.toBe(deg);
+      deg = next;
+    }
+  });
+});
+
+describe("leadVoicing (release 4)", () => {
+  it("returns root position without a previous chord", () => {
+    expect(leadVoicing("triads", 3, [])).toEqual(voicingDegrees("triads", 3));
+  });
+
+  it("keeps the voicing's pitch classes and note count", () => {
+    const led = leadVoicing("sevenths", 5, [7, 9, 11, 14]);
+    expect(led).toHaveLength(4);
+    const classes = (xs: readonly number[]) =>
+      xs.map((d) => ((d % 7) + 7) % 7).sort((x, y) => x - y);
+    expect(classes(led)).toEqual(classes(voicingDegrees("sevenths", 5)));
+  });
+
+  it("moves less in total than root position across a progression", () => {
+    const movement = (seq: number[][]) => {
+      let total = 0;
+      for (let i = 1; i < seq.length; i++) {
+        const a = [...(seq[i - 1] ?? [])].sort((x, y) => x - y);
+        const b = [...(seq[i] ?? [])].sort((x, y) => x - y);
+        for (let j = 0; j < a.length; j++) total += Math.abs((b[j] ?? 0) - (a[j] ?? 0));
+      }
+      return total;
+    };
+    const degrees = [0, 3, 4, 1, 5, 4, 0, 2, 4, 0];
+    const root: number[][] = [];
+    const led: number[][] = [];
+    let prev: number[] = [];
+    for (const d of degrees) {
+      root.push(voicingDegrees("triads", d));
+      const v = leadVoicing("triads", d, prev);
+      led.push(v);
+      prev = v;
+    }
+    expect(movement(led)).toBeLessThan(movement(root));
   });
 });

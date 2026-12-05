@@ -42,7 +42,7 @@ describe("OrganRuntimeNode.receive", () => {
     expect(freqs).toEqual([440, 880, 1760, 3520]);
   });
 
-  it("adds a fixed-detune celeste copy for strong partials when chorus > 0", () => {
+  it("adds fixed-detune celeste copies for strong partials when chorus > 0", () => {
     const eng = makeStubEngine();
     const node = createNode("organ", 0, 0, "o");
     node.params = { ...node.params, reg: "diapason", chorus: 0.5 };
@@ -53,8 +53,12 @@ describe("OrganRuntimeNode.receive", () => {
     expect(oscs.length).toBeGreaterThan(5); // 5 mains + copies
     const detuned = oscs.filter((o) => o.detune.value !== 0);
     expect(detuned.length).toBeGreaterThan(0);
-    // All copies share one fixed detune, so beating is coherent.
-    expect(new Set(detuned.map((o) => o.detune.value)).size).toBe(1);
+    // Copies come in ± pairs of one fixed magnitude, so beating is
+    // coherent and symmetric (stereo celeste, release 2).
+    const magnitudes = new Set(detuned.map((o) => Math.abs(o.detune.value)));
+    expect(magnitudes.size).toBe(1);
+    const signs = new Set(detuned.map((o) => Math.sign(o.detune.value)));
+    expect(signs).toEqual(new Set([-1, 1]));
   });
 
   it("releases the voice when all its oscillators end", () => {
@@ -108,5 +112,68 @@ describe("OrganRuntimeNode body and wind", () => {
     expect(rt.bodyPeak.gain.value).toBeCloseTo(3);
     expect(rt.bodyShelf.gain.value).toBeCloseTo(2);
     expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06);
+  });
+});
+
+describe("OrganRuntimeNode stereo, rotor and room (release 2)", () => {
+  it("builds a rotating-speaker path with antiphase delay modulation", () => {
+    const eng = makeStubEngine();
+    const rt = new OrganRuntimeNode(eng, createNode("organ", 0, 0, "o"));
+    expect(rt.rotorDelayL.delayTime.value).toBeCloseTo(0.017);
+    expect(rt.rotorDelayR.delayTime.value).toBeCloseTo(0.017);
+    expect(rt.rotorOsc.frequency.value).toBeCloseTo(6.4);
+    // L depth positive, R depth negative: the horn sweeps past in antiphase.
+    expect(Math.sign(rt.rotorDepthL.gain.value)).toBe(1);
+    expect(Math.sign(rt.rotorDepthR.gain.value)).toBe(-1);
+    expect(Math.abs(rt.rotorDepthL.gain.value)).toBeCloseTo(
+      Math.abs(rt.rotorDepthR.gain.value),
+    );
+  });
+
+  it("builds four early-reflection delays at incommensurate times", () => {
+    const eng = makeStubEngine();
+    const rt = new OrganRuntimeNode(eng, createNode("organ", 0, 0, "o"));
+    expect(rt.reflDelays.map((d) => d.delayTime.value)).toEqual([
+      0.011, 0.019, 0.031, 0.047,
+    ]);
+  });
+
+  it("drives rotor and room gains from params, and rotor=0 silences the rotor input", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, rotor: 0, room: 0.4 };
+    const rt = new OrganRuntimeNode(eng, node);
+    expect(rt.rotorIn.gain.value).toBeCloseTo(0);
+    expect(rt.dryGain.gain.value).toBeCloseTo(1);
+    expect(rt.roomGain.gain.value).toBeCloseTo(0.2);
+    rt.update({ ...node.params, rotor: 1 });
+    expect(rt.rotorIn.gain.value).toBeCloseTo(0.85);
+    expect(rt.dryGain.gain.value).toBeCloseTo(0.75);
+  });
+
+  it("pans voices by pitch and celeste copies wider than the main voice", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0.5, width: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.panners.length;
+    rt.receive({ midi: 84, dur: 2, vel: 1 }, 0); // high note → right
+    const pans = eng.fakeCtx.panners.slice(before).map((p) => p.pan.value);
+    expect(Math.max(...pans)).toBeGreaterThan(0.5);
+    expect(Math.min(...pans)).toBeLessThan(0.5);
+    // Main voice pan: ((84-60)/24)*0.5*width = 0.5
+    expect(pans).toContain(0.5);
+  });
+
+  it("width=0 collapses every voice pan to the centre", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0.5, width: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.panners.length;
+    rt.receive({ midi: 84, dur: 2, vel: 1 }, 0);
+    const pans = eng.fakeCtx.panners.slice(before).map((p) => p.pan.value);
+    expect(pans.length).toBeGreaterThan(0);
+    expect(pans.every((v) => v === 0)).toBe(true);
   });
 });

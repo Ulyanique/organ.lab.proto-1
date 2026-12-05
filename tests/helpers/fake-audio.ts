@@ -140,6 +140,18 @@ export class FakeDynamicsCompressorNode extends FakeNode {
   reduction = new FakeAudioParam(0);
 }
 
+export class FakeStereoPannerNode extends FakeNode {
+  pan = new FakeAudioParam(0);
+}
+
+export class FakeChannelSplitterNode extends FakeNode {
+  numberOfOutputs = 2;
+}
+
+export class FakeChannelMergerNode extends FakeNode {
+  numberOfInputs = 2;
+}
+
 export class FakeBufferSourceNode extends FakeNode {
   buffer: FakeAudioBuffer | null = null;
   onended: (() => void) | null = null;
@@ -166,6 +178,9 @@ export class FakeAudioContext {
   analysers: FakeAnalyserNode[] = [];
   bufferSources: FakeBufferSourceNode[] = [];
   compressors: FakeDynamicsCompressorNode[] = [];
+  panners: FakeStereoPannerNode[] = [];
+  splitters: FakeChannelSplitterNode[] = [];
+  mergers: FakeChannelMergerNode[] = [];
   resumed = false;
   closed = false;
 
@@ -216,6 +231,21 @@ export class FakeAudioContext {
   createBufferSource(): FakeBufferSourceNode {
     const node = new FakeBufferSourceNode(this);
     this.bufferSources.push(node);
+    return node;
+  }
+  createStereoPanner(): FakeStereoPannerNode {
+    const node = new FakeStereoPannerNode(this);
+    this.panners.push(node);
+    return node;
+  }
+  createChannelSplitter(): FakeChannelSplitterNode {
+    const node = new FakeChannelSplitterNode(this);
+    this.splitters.push(node);
+    return node;
+  }
+  createChannelMerger(): FakeChannelMergerNode {
+    const node = new FakeChannelMergerNode(this);
+    this.mergers.push(node);
     return node;
   }
   resume(): Promise<void> {

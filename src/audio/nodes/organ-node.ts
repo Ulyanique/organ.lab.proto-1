@@ -35,13 +35,25 @@ const BODY_SHELF_HZ = 180;
 const WIND_CUTOFF_HZ = 350;
 const WIND_GAIN = 0.06;
 const WIND_SWELL_HZ = 0.07;
+/** Speaker rotation (Leslie): rotation rate, mean horn delay, depth (s). */
+const ROTOR_RATE_HZ = 6.4;
+const ROTOR_DELAY_S = 0.017;
+const ROTOR_DEPTH_S = 0.0028;
+/** Early reflections: sparse short delays (s) and their stereo pans. */
+const REFL_TIMES_S = [0.011, 0.019, 0.031, 0.047] as const;
+const REFL_PANS = [-0.55, 0.35, -0.25, 0.65] as const;
+const REFL_FEEDBACK = 0.24;
 
 /**
  * ОРГАН — additive pipe voice. Each drawn rank is one oscillator per
  * partial (peak-normalized, so drawbar levels stay comparable), through a
  * case-resonance body, a tremulant, and a continuous wind supply. Strong
- * partials get a fixed-detune celeste copy (stable beating, unlike the old
- * per-note random detune), plus optional chiff (breath) noise per note.
+ * partials get fixed-detune celeste copies panned left/right (stable
+ * beating and stereo width, unlike the old per-note random detune), plus
+ * optional chiff (breath) noise per note. After the tremulant the signal
+ * splits three ways: dry, a rotating-speaker path (counter-modulated
+ * delays + amplitude modulation, L/R in antiphase), and a bank of short
+ * feedback delays modelling early reflections in the case/room.
  */
 export class OrganRuntimeNode extends BaseRuntimeNode {
   params: Params = {};
@@ -58,6 +70,21 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   windGain?: GainNode;
   windLfo?: OscillatorNode;
   windLfoGain?: GainNode;
+  dryGain: GainNode;
+  rotorIn: GainNode;
+  rotorDelayL: DelayNode;
+  rotorDelayR: DelayNode;
+  rotorDepthL: GainNode;
+  rotorDepthR: GainNode;
+  rotorAmL: GainNode;
+  rotorAmR: GainNode;
+  rotorAmDepthL: GainNode;
+  rotorAmDepthR: GainNode;
+  rotorGain: GainNode;
+  rotorOsc: OscillatorNode;
+  roomIn: GainNode;
+  roomGain: GainNode;
+  reflDelays: DelayNode[] = [];
   active = 0;
 
   constructor(eng: EnginePort, node: GNode) {
@@ -83,11 +110,78 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       .connect(this.filt)
       .connect(this.bodyPeak)
       .connect(this.bodyShelf)
-      .connect(this.trem)
-      .connect(this.out);
+      .connect(this.trem);
     this.lfo.connect(this.lfoGain).connect(this.trem.gain);
     this.lfo.start();
     this.audioOut = this.out;
+
+    // Dry path: tremulant straight to the output.
+    this.dryGain = c.createGain();
+    this.trem.connect(this.dryGain).connect(this.out);
+
+    // Rotating speaker: two delay lines whose delay times are modulated
+    // in antiphase (horn sweeping past L then R), each followed by
+    // antiphase amplitude modulation and a fixed stereo pan. This is the
+    // classic Doppler + AM pair that defines the Leslie sound, at a
+    // fraction of the cost of a physical horn model.
+    this.rotorIn = c.createGain();
+    this.rotorIn.gain.value = 0;
+    this.rotorDelayL = c.createDelay(0.1);
+    this.rotorDelayL.delayTime.value = ROTOR_DELAY_S;
+    this.rotorDelayR = c.createDelay(0.1);
+    this.rotorDelayR.delayTime.value = ROTOR_DELAY_S;
+    this.rotorAmL = c.createGain();
+    this.rotorAmR = c.createGain();
+    const rotorPanL = c.createStereoPanner();
+    rotorPanL.pan.value = -0.7;
+    const rotorPanR = c.createStereoPanner();
+    rotorPanR.pan.value = 0.7;
+    this.rotorGain = c.createGain();
+    this.rotorGain.gain.value = 0.9;
+    this.trem.connect(this.rotorIn);
+    this.rotorIn.connect(this.rotorDelayL);
+    this.rotorIn.connect(this.rotorDelayR);
+    this.rotorDelayL.connect(this.rotorAmL).connect(rotorPanL).connect(this.rotorGain);
+    this.rotorDelayR.connect(this.rotorAmR).connect(rotorPanR).connect(this.rotorGain);
+    this.rotorGain.connect(this.out);
+    this.rotorOsc = c.createOscillator();
+    this.rotorOsc.frequency.value = ROTOR_RATE_HZ;
+    this.rotorDepthL = c.createGain();
+    this.rotorDepthL.gain.value = 0;
+    this.rotorDepthR = c.createGain();
+    this.rotorDepthR.gain.value = 0;
+    this.rotorOsc.connect(this.rotorDepthL).connect(this.rotorDelayL.delayTime);
+    this.rotorOsc.connect(this.rotorDepthR).connect(this.rotorDelayR.delayTime);
+    this.rotorAmDepthL = c.createGain();
+    this.rotorAmDepthL.gain.value = 0;
+    this.rotorAmDepthR = c.createGain();
+    this.rotorAmDepthR.gain.value = 0;
+    this.rotorOsc.connect(this.rotorAmDepthL).connect(this.rotorAmL.gain);
+    this.rotorOsc.connect(this.rotorAmDepthR).connect(this.rotorAmR.gain);
+    this.rotorOsc.start();
+
+    // Early reflections: sparse short feedback delays at incommensurate
+    // times, tapped to alternating stereo positions. Models the first
+    // wall/case reflections before any (separate-node) late reverb.
+    this.roomIn = c.createGain();
+    this.roomGain = c.createGain();
+    this.roomGain.gain.value = 0;
+    this.trem.connect(this.roomIn);
+    REFL_TIMES_S.forEach((time, i) => {
+      const delay = c.createDelay(0.2);
+      delay.delayTime.value = time;
+      const feedback = c.createGain();
+      feedback.gain.value = REFL_FEEDBACK;
+      const tap = c.createGain();
+      tap.gain.value = 0.4 * Math.pow(0.72, i);
+      const pan = c.createStereoPanner();
+      pan.pan.value = REFL_PANS[i] ?? 0;
+      this.roomIn.connect(delay);
+      delay.connect(feedback).connect(delay);
+      delay.connect(tap).connect(pan).connect(this.roomGain);
+      this.reflDelays.push(delay);
+    });
+    this.roomGain.connect(this.out);
 
     // Continuous wind supply: looped noise through a low-pass, swelling
     // slowly like bellows. Joins the bus so it shares body and tremulant.
@@ -132,6 +226,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       this.windGain.gain.setTargetAtTime(wind * WIND_GAIN, t, 0.1);
       this.windLfoGain.gain.setTargetAtTime(wind * WIND_GAIN * 0.35, t, 0.1);
     }
+    const rotor = num(params, "rotor");
+    this.dryGain.gain.setTargetAtTime(1 - rotor * 0.25, t, 0.05);
+    this.rotorIn.gain.setTargetAtTime(rotor * 0.85, t, 0.05);
+    this.rotorDepthL.gain.setTargetAtTime(ROTOR_DEPTH_S * (0.3 + rotor), t, 0.05);
+    this.rotorDepthR.gain.setTargetAtTime(-ROTOR_DEPTH_S * (0.3 + rotor), t, 0.05);
+    this.rotorAmL.gain.setTargetAtTime(0.85, t, 0.05);
+    this.rotorAmR.gain.setTargetAtTime(0.85, t, 0.05);
+    this.rotorAmDepthL.gain.setTargetAtTime(rotor * 0.3, t, 0.05);
+    this.rotorAmDepthR.gain.setTargetAtTime(-rotor * 0.3, t, 0.05);
+    this.roomGain.gain.setTargetAtTime(num(params, "room") * 0.5, t, 0.05);
   }
 
   receive(ev: NoteEv, t: number): void {
@@ -149,14 +253,25 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const end = t + Math.max(ev.dur, atk + 0.1);
     const stopAt = end + rel * 1.6 + 0.2;
 
-    // Celeste: a second, fixed-detune copy of each strong partial. The
-    // detune is the same for every note, so beating is coherent (rate
-    // scales with pitch, like a real celeste rank) instead of random.
+    // Celeste: fixed-detune copies of each strong partial, one flat copy
+    // panned left and one sharp copy panned right. The detune magnitude
+    // is the same for every note, so beating is coherent (rate scales
+    // with pitch, like a real celeste rank) instead of random, and the
+    // L/R split turns that beating into stereo width.
     const chorus = num(p, "chorus");
-    const copyGain = chorus * 0.55;
-    const copyDetune = 3 + chorus * 5; // cents
+    const width = num(p, "width");
+    const copyGain = chorus * 0.4; // per side; two sides ≈ old mono copy
+    const copyDetune = 3 + chorus * 5; // cents, ± per side
 
-    const partialGains: GainNode[] = [];
+    // Pipe position across the case: low notes left, high notes right,
+    // scaled by the width control (0 = mono centre).
+    const voicePanValue =
+      Math.max(-0.5, Math.min(0.5, ((ev.midi - 60) / 24) * 0.5)) * width;
+    const voicePan = c.createStereoPanner();
+    voicePan.pan.value = voicePanValue;
+    voicePan.connect(this.bus);
+
+    const voiceNodes: AudioNode[] = [voicePan];
     const oscillators: OscillatorNode[] = [];
     for (const partial of partials) {
       const pg = c.createGain();
@@ -167,8 +282,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       pg.gain.linearRampToValueAtTime(peak, t + atkI);
       pg.gain.setValueAtTime(peak, end);
       pg.gain.setTargetAtTime(0, end, rel / 4);
-      pg.connect(this.bus);
-      partialGains.push(pg);
+      pg.connect(voicePan);
+      voiceNodes.push(pg);
 
       const osc = c.createOscillator();
       osc.frequency.value = f0 * partial.ratio;
@@ -178,15 +293,24 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       oscillators.push(osc);
 
       if (copyGain > 0.01 && partial.gain >= CHORUS_MIN_GAIN) {
-        const cg = c.createGain();
-        cg.gain.value = copyGain;
-        const copy = c.createOscillator();
-        copy.frequency.value = f0 * partial.ratio;
-        copy.detune.value = copyDetune;
-        copy.connect(cg).connect(pg);
-        copy.start(t);
-        copy.stop(stopAt);
-        oscillators.push(copy);
+        for (const side of [-1, 1] as const) {
+          const cg = c.createGain();
+          cg.gain.setValueAtTime(0, t);
+          cg.gain.linearRampToValueAtTime(peak * copyGain, t + atkI);
+          cg.gain.setValueAtTime(peak * copyGain, end);
+          cg.gain.setTargetAtTime(0, end, rel / 4);
+          const pan = c.createStereoPanner();
+          pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));
+          cg.connect(pan).connect(this.bus);
+          voiceNodes.push(cg, pan);
+          const copy = c.createOscillator();
+          copy.frequency.value = f0 * partial.ratio;
+          copy.detune.value = side * copyDetune;
+          copy.connect(cg);
+          copy.start(t);
+          copy.stop(stopAt);
+          oscillators.push(copy);
+        }
       }
     }
 
@@ -197,7 +321,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         remaining--;
         if (remaining === 0) {
           this.active--;
-          for (const pg of partialGains) pg.disconnect();
+          for (const n of voiceNodes) n.disconnect();
         }
       };
     }
@@ -224,7 +348,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   }
 
   shutdown(when: number): void {
-    for (const osc of [this.lfo, this.windLfo, this.windSrc]) {
+    for (const osc of [this.lfo, this.rotorOsc, this.windLfo, this.windSrc]) {
       try {
         osc?.stop(when);
       } catch {

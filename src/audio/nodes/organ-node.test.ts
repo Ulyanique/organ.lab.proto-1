@@ -6,6 +6,8 @@ import {
   OrganRuntimeNode,
   REGISTRATION_RANKS,
   REGISTRATIONS,
+  windDemandFactor,
+  windSagCents,
 } from "./organ-node";
 
 describe("OrganRuntimeNode registrations", () => {
@@ -117,7 +119,34 @@ describe("OrganRuntimeNode body and wind", () => {
     // update() runs in the constructor: body 0.5 → +3 dB peak, +2 dB shelf.
     expect(rt.bodyPeak.gain.value).toBeCloseTo(3);
     expect(rt.bodyShelf.gain.value).toBeCloseTo(2);
-    expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06);
+    // Release 6: wind gain includes the open-pipe demand factor (0.55 idle).
+    expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06 * 0.55);
+  });
+});
+
+describe("OrganRuntimeNode wind demand (release 6)", () => {
+  it("windDemandFactor grows with open pipes and caps at 12 voices", () => {
+    expect(windDemandFactor(0)).toBeCloseTo(0.55);
+    expect(windDemandFactor(6)).toBeCloseTo(0.55 + 0.22 * 6);
+    expect(windDemandFactor(100)).toBeCloseTo(0.55 + 0.22 * 12);
+  });
+
+  it("windSagCents grows with open pipes and caps at 14 cents", () => {
+    expect(windSagCents(0)).toBe(0);
+    expect(windSagCents(5)).toBeCloseTo(9);
+    expect(windSagCents(100)).toBe(14);
+  });
+
+  it("wind noise gain follows the number of active voices", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, wind: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const idle = rt.windGain?.gain.value ?? 0;
+    rt.active = 6;
+    rt.updateWind();
+    expect(rt.windGain?.gain.value).toBeCloseTo(0.06 * (0.55 + 0.22 * 6));
+    expect(rt.windGain?.gain.value ?? 0).toBeGreaterThan(idle * 3);
   });
 });
 

@@ -68,6 +68,20 @@ const BODY_SHELF_HZ = 180;
 const WIND_CUTOFF_HZ = 350;
 const WIND_GAIN = 0.06;
 const WIND_SWELL_HZ = 0.07;
+
+/**
+ * Wind demand: every open pipe consumes wind. Noise gain grows with the
+ * number of active voices, and the pressure sag at a chord onset flattens
+ * pitch briefly (cents, recovering as the bellows catch up). Both are
+ * what a real wind chest does; neither exists in a static noise loop.
+ */
+export function windDemandFactor(activeVoices: number): number {
+  return 0.55 + 0.22 * Math.min(Math.max(activeVoices, 0), 12);
+}
+
+export function windSagCents(activeVoices: number): number {
+  return Math.min(14, Math.max(0, activeVoices) * 1.8);
+}
 /** Speaker rotation (Leslie): rotation rate, mean horn delay, depth (s). */
 const ROTOR_RATE_HZ = 6.4;
 const ROTOR_DELAY_S = 0.017;
@@ -254,11 +268,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const body = num(params, "body");
     this.bodyPeak.gain.setTargetAtTime(body * 6, t, 0.05);
     this.bodyShelf.gain.setTargetAtTime(body * 4, t, 0.05);
-    if (this.windGain && this.windLfoGain) {
-      const wind = num(params, "wind");
-      this.windGain.gain.setTargetAtTime(wind * WIND_GAIN, t, 0.1);
-      this.windLfoGain.gain.setTargetAtTime(wind * WIND_GAIN * 0.35, t, 0.1);
-    }
+    this.updateWind();
     const rotor = num(params, "rotor");
     this.dryGain.gain.setTargetAtTime(1 - rotor * 0.25, t, 0.05);
     this.rotorIn.gain.setTargetAtTime(rotor * 0.85, t, 0.05);
@@ -269,6 +279,15 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     this.rotorAmDepthL.gain.setTargetAtTime(rotor * 0.3, t, 0.05);
     this.rotorAmDepthR.gain.setTargetAtTime(-rotor * 0.3, t, 0.05);
     this.roomGain.gain.setTargetAtTime(num(params, "room") * 0.5, t, 0.05);
+  }
+
+  /** Wind noise follows the wind param and how many pipes are open. */
+  updateWind(): void {
+    if (!this.windGain || !this.windLfoGain) return;
+    const t = this.ctx.currentTime;
+    const base = num(this.params, "wind") * WIND_GAIN * windDemandFactor(this.active);
+    this.windGain.gain.setTargetAtTime(base, t, 0.15);
+    this.windLfoGain.gain.setTargetAtTime(base * 0.35, t, 0.15);
   }
 
   receive(ev: NoteEv, t: number): void {
@@ -307,6 +326,10 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
 
     // Pipe position across the case: low notes left, high notes right,
     // scaled by the width control (0 = mono centre).
+    // Pressure sag from the pipes already open: pitch starts a few cents
+    // flat and recovers as the bellows catch up (setTargetAtTime below).
+    const sag = windSagCents(this.active);
+
     const voicePanValue =
       Math.max(-0.5, Math.min(0.5, ((ev.midi - 60) / 24) * 0.5)) * width;
     const voicePan = c.createStereoPanner();
@@ -329,6 +352,10 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
 
       const osc = c.createOscillator();
       osc.frequency.value = f0 * partial.ratio;
+      if (sag > 0.5) {
+        osc.detune.setValueAtTime(-sag, t);
+        osc.detune.setTargetAtTime(0, t, 0.35);
+      }
       osc.connect(pg);
       osc.start(t);
       osc.stop(stopAt);
@@ -348,6 +375,10 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           const copy = c.createOscillator();
           copy.frequency.value = f0 * partial.ratio;
           copy.detune.value = side * copyDetune;
+          if (sag > 0.5) {
+            copy.detune.setValueAtTime(side * copyDetune - sag, t);
+            copy.detune.setTargetAtTime(side * copyDetune, t, 0.35);
+          }
           copy.connect(cg);
           copy.start(t);
           copy.stop(stopAt);
@@ -357,12 +388,14 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     }
 
     this.active++;
+    this.updateWind();
     let remaining = oscillators.length;
     for (const osc of oscillators) {
       osc.onended = () => {
         remaining--;
         if (remaining === 0) {
           this.active--;
+          this.updateWind();
           for (const n of voiceNodes) n.disconnect();
         }
       };

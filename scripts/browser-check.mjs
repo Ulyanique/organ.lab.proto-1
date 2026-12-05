@@ -36,7 +36,6 @@ import chromium from "@sparticuz/chromium";
 import { chromium as playwrightChromium } from "playwright-core";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const distDir = join(root, "dist");
 const artifactsDir = join(root, "artifacts", "browser");
 
 const args = process.argv.slice(2);
@@ -44,6 +43,7 @@ const flagValue = (name) => {
   const i = args.indexOf(name);
   return i >= 0 && args[i + 1] ? args[i + 1] : null;
 };
+const distDir = flagValue("--static") ?? join(root, "dist");
 const baselineDir = flagValue("--baseline");
 const saveBaselineDir = flagValue("--save-baseline");
 
@@ -64,6 +64,7 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
 };
 
 function startServer() {
@@ -249,6 +250,132 @@ async function main() {
         await page.getByRole("button", { name: "СТОП" }).click();
       }
 
+      await context.close();
+    }
+    // ---- PWA (ROADMAP 0.4): manifest, installability, offline reload ----
+    {
+      const context = await browser.newContext({
+        viewport: { width: 1024, height: 768 },
+      });
+      const page = await context.newPage();
+      const pwaErrors = [];
+      page.on("pageerror", (err) => pwaErrors.push(err.message));
+
+      await page.goto(url, { waitUntil: "networkidle" });
+
+      // Manifest: required members, sizes that match the actual PNG files.
+      const manifestHref = await page.getAttribute('link[rel="manifest"]', "href");
+      check("pwa: manifest is linked", Boolean(manifestHref), manifestHref ?? "missing");
+      const manifest = manifestHref
+        ? await page.evaluate(async (href) => {
+            const res = await fetch(href);
+            return { ok: res.ok, json: res.ok ? await res.json() : null };
+          }, manifestHref)
+        : { ok: false, json: null };
+      check("pwa: manifest is valid JSON", Boolean(manifest.json?.name));
+      const icons = manifest.json?.icons ?? [];
+      check(
+        "pwa: 192/512 icons + maskable",
+        icons.some((i) => i.sizes === "192x192") &&
+          icons.some((i) => i.sizes === "512x512") &&
+          icons.some((i) => i.purpose?.includes("maskable")),
+        `${icons.length} icons`,
+      );
+      const brokenIcons = await page.evaluate(async (list) => {
+        const bad = [];
+        for (const icon of list) {
+          const res = await fetch(icon.src);
+          if (!res.ok) bad.push(icon.src);
+        }
+        return bad;
+      }, icons);
+      check("pwa: every icon resolves", brokenIcons.length === 0, brokenIcons.join(", "));
+      check(
+        "pwa: display standalone, start_url /",
+        manifest.json?.display === "standalone" &&
+          (manifest.json?.start_url ?? "") === "/",
+      );
+
+      // Service worker: registered, activated, and precaching the shell.
+      const sw = await page.evaluate(async () => {
+        if (!("serviceWorker" in navigator)) return { supported: false };
+        const registration = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+        ]);
+        if (!registration) return { supported: true, activated: false };
+        const names = await caches.keys();
+        const cache = names.length ? await caches.open(names[0]) : null;
+        const entries = cache
+          ? (await cache.keys()).map((r) => new URL(r.url).pathname)
+          : [];
+        return {
+          supported: true,
+          activated: true,
+          cacheCount: names.length,
+          precached: entries.length,
+          hasShell: entries.includes("/index.html"),
+          hasAssets: entries.some((u) => u.startsWith("/assets/")),
+        };
+      });
+      check("pwa: service worker activates", sw.supported && sw.activated === true);
+      check(
+        "pwa: shell and hashed assets precached",
+        Boolean(sw.hasShell && sw.hasAssets),
+        `${sw.precached ?? 0} entries`,
+      );
+
+      // Installability, judged by Chromium itself rather than by us.
+      let installability = null;
+      try {
+        const client = await context.newCDPSession(page);
+        await client.send("Page.enable");
+        installability = await client.send("Page.getInstallabilityErrors");
+      } catch (err) {
+        installability = { unsupported: String(err.message ?? err) };
+      }
+      const installErrors = installability?.installabilityErrors ?? null;
+      check(
+        "pwa: Chromium reports no installability errors",
+        installErrors?.length === 0,
+        installErrors === null
+          ? "CDP unavailable (advisory)"
+          : JSON.stringify(installErrors),
+      );
+
+      // The real promise: reload with no network and still play.
+      await context.setOffline(true);
+      let offlineNodes = 0;
+      try {
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page
+          .locator("[data-node-id]")
+          .first()
+          .waitFor({ state: "visible", timeout: 8000 });
+        offlineNodes = await page.locator("[data-node-id]").count();
+      } catch (err) {
+        check(
+          "pwa: offline reload serves the app",
+          false,
+          String(err.message).slice(0, 120),
+        );
+      }
+      check(
+        "pwa: offline reload serves the app",
+        offlineNodes === 11,
+        `${offlineNodes} nodes`,
+      );
+      if (offlineNodes > 0) {
+        await page.getByRole("button", { name: "ПУСК" }).click();
+        const started = await page
+          .getByRole("button", { name: "СТОП" })
+          .waitFor({ state: "visible", timeout: 5000 })
+          .then(() => true)
+          .catch(() => false);
+        check("pwa: engine starts offline", started);
+      }
+      check("pwa: no page errors", pwaErrors.length === 0, pwaErrors.join("; "));
+      await context.setOffline(false);
       await context.close();
     }
   } finally {

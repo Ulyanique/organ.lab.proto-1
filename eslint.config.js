@@ -61,5 +61,16 @@ export default tseslint.config(
       "@typescript-eslint/no-unsafe-return": "off",
     },
   },
+  {
+    // Service worker: plain JS running in a worker scope (no DOM, has self).
+    files: ["public/sw.js"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: { ...globals.serviceworker, ...globals.browser },
+    },
+    rules: {
+      "no-console": "off",
+    },
+  },
   prettier,
 );

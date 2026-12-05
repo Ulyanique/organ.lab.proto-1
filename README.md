@@ -5,6 +5,10 @@
 Проект собран на современном стеке и устроен как модульный монолит:
 чистое ядро, тестируемый аудиодвижок и тонкий React-интерфейс.
 
+ORGANUM ∞ — генеративная органная музыка в браузере: ноды, кабели, WebAudio.
+Работает **офлайн** и устанавливается как приложение: после первого визита
+`npm run build` + сервер отдают полный инструмент без сети (`docs/pwa.md`).
+
 ## Быстрый старт
 
 Требуется Node.js ≥ 22.
@@ -20,17 +24,20 @@ npm run dev        # http://localhost:5173
 
 ## Скрипты
 
-| Команда                 | Назначение                                         |
-| ----------------------- | -------------------------------------------------- |
-| `npm run dev`           | Dev-сервер Vite                                    |
-| `npm run build`         | Продакшн-сборка в `dist/` (хешированные ассеты)    |
-| `npm run build:single`  | Один переносимый HTML-файл                         |
-| `npm run typecheck`     | Проверка типов (`tsc -b`, строгий режим)           |
-| `npm run lint`          | ESLint (flat config, type-aware)                   |
-| `npm run format:check`  | Проверка форматирования Prettier                   |
-| `npm test`              | Юнит- и компонентные тесты (Vitest)                |
-| `npm run test:coverage` | Тесты с порогом покрытия ≥ 90% строк               |
-| `npm run check`         | Полный гейт: типы + линт + формат + тесты + сборка |
+| Команда                 | Назначение                                                           |
+| ----------------------- | -------------------------------------------------------------------- |
+| `npm run dev`           | Dev-сервер Vite                                                      |
+| `npm run build`         | Продакшн-сборка в `dist/` + service worker (PWA)                     |
+| `npm run build:single`  | Один переносимый HTML-файл                                           |
+| `npm run typecheck`     | Проверка типов (`tsc -b`, строгий режим)                             |
+| `npm run lint`          | ESLint (flat config, type-aware)                                     |
+| `npm run format:check`  | Проверка форматирования Prettier                                     |
+| `npm test`              | Юнит- и компонентные тесты (Vitest)                                  |
+| `npm run test:coverage` | Тесты с порогом покрытия ≥ 90% строк                                 |
+| `npm run check`         | Полный гейт: типы + линт + формат + тесты + сборка                   |
+| `npm run test:browser`  | Chromium-смоук: 6 вьюпортов + PWA/офлайн (`docs/browser-testing.md`) |
+| `npm run check:bundle`  | Бюджет бандла: gzip JS ≤ 100 КБ                                      |
+| `npm run stress`        | Стресс-тест движка на 100 нодах (`docs/performance.md`)              |
 
 ## Ноды патча
 

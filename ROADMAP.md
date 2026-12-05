@@ -60,7 +60,9 @@
       (`docs/browser-testing.md`).
 - Визуальная регрессия: скриншоты для ревью есть; pixel-diff бейзлайн —
   только с зафиксированной средой (см. browser-testing.md).
-- PWA: офлайн-запуск, установка как приложение.
+- [x] PWA: офлайн-запуск и установка как приложение (`docs/pwa.md`):
+      свой service worker без Workbox, манифест, иконки; в Chromium —
+      `getInstallabilityErrors` пуст, офлайн-перезагрузка и ПУСК работают.
 - Lighthouse CI для UI.
 - [x] Стресс-тест движка: 100 нод (`npm run stress`, `npm run stress:browser`):
       тик 0.02 мс, sync на кадр 0.14 мс, старт/стоп в пределах бюджета, утечек

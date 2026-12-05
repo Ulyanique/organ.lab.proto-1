@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "coverage", "node_modules"] },
+  { ignores: ["dist", "coverage", "node_modules", "docs/labs/standards/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   reactHooks.configs.flat.recommended,
@@ -42,6 +42,23 @@ export default tseslint.config(
     files: ["*.config.{js,ts}", "eslint.config.js"],
     languageOptions: {
       globals: { ...globals.node },
+    },
+  },
+  {
+    // Standalone node utilities (scripts/): plain JS, node globals,
+    // console output is the interface. Type-aware unsafe-* rules would
+    // require full JSDoc typing for zero runtime benefit.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+    rules: {
+      "no-console": "off",
+      "@typescript-eslint/no-unsafe-argument": "off",
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
     },
   },
   prettier,

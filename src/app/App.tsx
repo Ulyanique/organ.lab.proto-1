@@ -1,10 +1,13 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, type CanvasHandle } from "../components/Canvas";
 import { Footer } from "../components/Footer";
+import { HelpOverlay } from "../components/HelpOverlay";
+import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
 import { defaultGraph } from "../core/graph/default-graph";
 import { NODE_W } from "../core/graph/layout";
-import type { NodeType } from "../core/graph/types";
+import { graphFromHash } from "../core/graph/patch-codec";
+import type { Graph, NodeType } from "../core/graph/types";
 import { useEngineSync } from "../hooks/useEngineSync";
 import { useGraph } from "../hooks/useGraph";
 import { useTransport } from "../hooks/useTransport";
@@ -30,6 +33,16 @@ export default function App() {
   useEngineSync(graph);
   const { running, elapsedSeconds, toggle } = useTransport();
   const canvasRef = useRef<CanvasHandle>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // Shared patch link (#patch=…): import on first load, then fit the view.
+  useEffect(() => {
+    const shared = graphFromHash(window.location.hash);
+    if (shared) {
+      resetGraph(shared);
+      requestAnimationFrame(() => canvasRef.current?.fitToNodes(shared.nodes));
+    }
+  }, [resetGraph]);
 
   const addNode = useCallback(
     (type: NodeType) => {
@@ -50,6 +63,15 @@ export default function App() {
     requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
   }, [resetGraph]);
 
+  /** Replace the whole graph (preset / import / share link) and fit it. */
+  const replaceGraph = useCallback(
+    (next: Graph) => {
+      resetGraph(next);
+      requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
+    },
+    [resetGraph],
+  );
+
   return (
     <div className="flex h-full flex-col bg-[#050505] text-[#cfcfcf]">
       <TopBar
@@ -60,6 +82,15 @@ export default function App() {
         onFit={fit}
         onReset={reset}
       />
+      <div className="flex shrink-0 justify-end border-b border-[#1d1d1d] px-4 py-2">
+        <Toolbar
+          graph={graph}
+          onReplace={replaceGraph}
+          onHelp={() => setHelpOpen(true)}
+          onResetView={fit}
+        />
+      </div>
+      <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
       <Canvas
         ref={canvasRef}
         graph={graph}

@@ -23,6 +23,9 @@
   ADR-0004, раздел LABS в `AGENTS.md`. Первая заметка обмена —
   `docs/exchange/2026-12-05-organ-proto-1-labs-onboarding.md`
   (также в папке Drive `arena.ai/LABS`).
+- Экспорт/импорт патчей: JSON-файл, ссылка с `#patch=` (base64url конверта
+  схемы v3) и три фабричных пресета. Общий конверт с proto-2 предложен
+  экосистеме (`labs-export`).
 
 ## [0.1.0] — 2026-12-05
 

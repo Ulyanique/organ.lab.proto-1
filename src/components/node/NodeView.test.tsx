@@ -9,9 +9,19 @@ function renderNode(type: Parameters<typeof createNode>[0] = "organ") {
     onPortDown: vi.fn(),
     onParam: vi.fn(),
     onDelete: vi.fn(),
+    onFocusNode: vi.fn(),
+    onBlurNode: vi.fn(),
   };
   const node = createNode(type, 10, 20, `node-${type}`);
-  render(<NodeView node={node} wireType={null} running={false} {...handlers} />);
+  render(
+    <NodeView
+      node={node}
+      wireType={null}
+      running={false}
+      focused={false}
+      {...handlers}
+    />,
+  );
   return { node, handlers };
 }
 

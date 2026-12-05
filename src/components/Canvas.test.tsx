@@ -61,6 +61,51 @@ describe("Canvas interactions", () => {
     expect(canvasEl.style.backgroundSize).not.toBe(before);
   });
 
+  it("nodes are focusable and Delete removes the focused node", () => {
+    const { handlers } = setup();
+    fireEvent.keyDown(window, { key: "Delete", code: "Delete" });
+    expect(handlers.onDelete).not.toHaveBeenCalled(); // nothing focused yet
+
+    const nodeEl = screen.getByLabelText("ОРГАН");
+    expect(nodeEl.getAttribute("tabindex")).toBe("0");
+    fireEvent.focusIn(nodeEl);
+    fireEvent.keyDown(window, { key: "Delete", code: "Delete" });
+    expect(handlers.onDelete).toHaveBeenCalledWith("org");
+  });
+
+  it("arrow keys move the focused node (Shift = fine step)", () => {
+    const { handlers } = setup();
+    fireEvent.focusIn(screen.getByLabelText("ОРГАН"));
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+    expect(handlers.onMoveNode).toHaveBeenCalledWith("org", 310, 100);
+    fireEvent.keyDown(window, { key: "ArrowUp", code: "ArrowUp", shiftKey: true });
+    expect(handlers.onMoveNode).toHaveBeenCalledWith("org", 300, 99);
+  });
+
+  it("pinch (two pointers) zooms the viewport", () => {
+    const { container } = setup();
+    const canvasEl = container.firstElementChild as HTMLElement;
+    const before = canvasEl.style.backgroundSize;
+    fireEvent.pointerDown(canvasEl, {
+      pointerId: 11,
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerDown(canvasEl, {
+      pointerId: 12,
+      button: 0,
+      clientX: 200,
+      clientY: 100,
+    });
+    fireEvent.pointerMove(window, { pointerId: 12, clientX: 150, clientY: 100 });
+    // Distance 100 → 50: scale halves (1 → 0.5), grid 28px → 14px.
+    expect(canvasEl.style.backgroundSize).toContain("14px");
+    expect(canvasEl.style.backgroundSize).not.toBe(before);
+    fireEvent.pointerUp(window, { pointerId: 11 });
+    fireEvent.pointerUp(window, { pointerId: 12 });
+  });
+
   it("starts a wire from an output port and ends it safely anywhere", () => {
     const { container, handlers } = setup();
     const port = container.querySelector("[data-out='sc']") as HTMLElement;

@@ -10,6 +10,7 @@ import { graphFromHash } from "../core/graph/patch-codec";
 import type { Graph, NodeType } from "../core/graph/types";
 import { useEngineSync } from "../hooks/useEngineSync";
 import { useGraph } from "../hooks/useGraph";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useTransport } from "../hooks/useTransport";
 import { formatClock } from "../lib/format";
 
@@ -62,6 +63,14 @@ export default function App() {
     resetGraph(next);
     requestAnimationFrame(() => canvasRef.current?.fitToNodes(next.nodes));
   }, [resetGraph]);
+
+  // LABS keymap: ? help, Esc close, F fit, Space transport.
+  useKeyboardShortcuts({
+    onHelp: () => setHelpOpen((v) => !v),
+    onClose: () => setHelpOpen(false),
+    onFit: fit,
+    onToggleTransport: toggle,
+  });
 
   /** Replace the whole graph (preset / import / share link) and fit it. */
   const replaceGraph = useCallback(

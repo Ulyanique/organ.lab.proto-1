@@ -26,6 +26,16 @@ describe("App smoke", () => {
     expect(screen.getAllByText("ОРГАН")).toHaveLength(organsBefore + 1);
   });
 
+  it("? toggles help, Escape closes it (LABS keymap)", () => {
+    render(<App />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(window, { key: "?", code: "Slash", shiftKey: true });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("Клавиатура")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("does not crash on fit/reset", () => {
     render(<App />);
     fireEvent.click(screen.getByText("ВПИСАТЬ"));

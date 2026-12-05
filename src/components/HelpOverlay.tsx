@@ -4,9 +4,9 @@ interface HelpOverlayProps {
 }
 
 /**
- * In-app help: mouse/touch interactions and patch interchange.
- * Keyboard rows are added together with the keyboard support itself
- * (ROADMAP 0.3) so the help never describes unimplemented behaviour.
+ * In-app help: interactions and keyboard shortcuts.
+ * Keyboard rows mirror `src/lib/keyboard.ts` (LABS keymap conventions);
+ * keep them in sync when shortcuts change.
  */
 export function HelpOverlay({ open, onClose }: HelpOverlayProps) {
   if (!open) return null;
@@ -46,8 +46,21 @@ export function HelpOverlay({ open, onClose }: HelpOverlayProps) {
           <div>
             <dt className="font-medium text-amber-200">Холст</dt>
             <dd className="text-stone-400">
-              Перетаскивайте ноды за заголовок; пустое место — панорама; колесо мыши —
-              масштаб. Кнопка «Вид» вписывает граф в экран.
+              Перетаскивайте ноды за заголовок; пустое место — панорама; колесо мыши или
+              щипок двумя пальцами — масштаб. Кнопка «Вид» вписывает граф в экран.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-amber-200">Клавиатура</dt>
+            <dd className="text-stone-400">
+              <span className="text-stone-200">Tab</span> — фокус по нодам;{" "}
+              <span className="text-stone-200">стрелки</span> двигают сфокусированную ноду
+              (Shift — точнее); <span className="text-stone-200">Delete</span> удаляет её;{" "}
+              <span className="text-stone-200">Пробел</span> — пуск/стоп;{" "}
+              <span className="text-stone-200">F</span> — вписать вид;{" "}
+              <span className="text-stone-200">?</span> — эта справка;{" "}
+              <span className="text-stone-200">Esc</span> — закрыть. В полях ввода горячие
+              клавиши не срабатывают.
             </dd>
           </div>
           <div>

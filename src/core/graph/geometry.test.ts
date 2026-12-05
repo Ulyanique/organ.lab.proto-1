@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cablePath, fitView, screenToWorld, zoomAt } from "./geometry";
+import { cablePath, fitView, pinchView, screenToWorld, zoomAt } from "./geometry";
 import { createNode } from "./graph-ops";
 import { nodeHeight, outPos, inPos } from "./layout";
 
@@ -82,5 +82,24 @@ describe("cablePath", () => {
   it("enforces a minimum horizontal bulge", () => {
     // dx = max(40, |dx|/2) = 40 here.
     expect(cablePath(0, 0, 10, 0)).toBe("M0 0 C40 0 -30 0 10 0");
+  });
+});
+
+describe("pinchView", () => {
+  it("scales around the anchor world point held under the midpoint", () => {
+    const base = { x: 40, y: 40, k: 1 };
+    const anchor = screenToWorld(base, 200, 150);
+    const next = pinchView(base, anchor, 200, 150, 1.5);
+    expect(next.k).toBeCloseTo(1.5);
+    // The anchor must still project to the same screen point.
+    expect(screenToWorld(next, 200, 150)).toEqual(anchor);
+  });
+
+  it("follows a moving midpoint and clamps the scale", () => {
+    const base = { x: 0, y: 0, k: 1 };
+    const next = pinchView(base, { x: 100, y: 50 }, 260, 180, 4);
+    expect(next.k).toBe(1.6); // MAX_SCALE
+    expect(next.x).toBeCloseTo(260 - 100 * 1.6);
+    expect(next.y).toBeCloseTo(180 - 50 * 1.6);
   });
 });

@@ -32,10 +32,10 @@ function Legend({
 /** Footer: cable legend and interaction hints. Static — memoised, renders once. */
 export const Footer = memo(function Footer() {
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-6 border-t border-[#1d1d1d] px-4 text-[9px] tracking-[0.16em] text-[#5a5a5a]">
+    <footer className="flex h-7 shrink-0 items-center gap-6 border-t border-[#1d1d1d] px-4 text-[9px] tracking-[0.16em] text-[#8a8a8a]">
       <Legend color="#f2f2f2" w={1.6} label="ЗВУК" />
       <Legend color="#9c9c9c" w={1} label="НОТЫ" />
-      <Legend dash="2 3" color="#7a7a7a" w={1} label="ГАММА" />
+      <Legend dash="2 3" color="#9a9a9a" w={1} label="ГАММА" />
       <span className="ml-auto hidden truncate md:block">
         ВЫХОД → ВХОД: ПЕРЕТАЩИТЬ · КАБЕЛЬ: КЛИК — УДАЛИТЬ · КОЛЕСО: МАСШТАБ · ПРОБЕЛ:
         ПУСК/СТОП

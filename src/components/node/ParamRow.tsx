@@ -62,7 +62,7 @@ interface Props {
 export const ParamRow = memo(function ParamRow({ spec, value, onChange }: Props) {
   return (
     <div className="flex items-center gap-2 px-2" style={{ height: ROW }}>
-      <span className="w-[60px] shrink-0 truncate text-[9px] tracking-[0.12em] text-[#6f6f6f]">
+      <span className="w-[60px] shrink-0 truncate text-[9px] tracking-[0.12em] text-[#8a8a8a]">
         {spec.label}
       </span>
       {spec.kind === "select" ? (

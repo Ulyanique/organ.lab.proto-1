@@ -12,12 +12,14 @@ import { NODE_DEFS } from "../core/graph/node-defs";
 import {
   cablePath,
   fitView,
+  pinchView,
   screenToWorld,
   zoomAt,
   type View,
 } from "../core/graph/geometry";
 import { inPos, outPos } from "../core/graph/layout";
 import type { GNode, Graph, ParamValue, PortType } from "../core/graph/types";
+import { matchShortcut } from "../lib/keyboard";
 import { CableLayer, type Cable, type PendingWire } from "./CableLayer";
 import { NodeView } from "./node/NodeView";
 
@@ -46,8 +48,22 @@ type Interaction =
   | { kind: "wire"; from: string; type: PortType }
   | null;
 
+interface PinchState {
+  /** Distance between the two pointers when the gesture started. */
+  d0: number;
+  /** View at gesture start (all pinch math is relative to it). */
+  base: View;
+  /** World point that was under the midpoint at gesture start. */
+  anchor: { x: number; y: number };
+}
+
+/** Arrow-key step for the focused node; Shift = fine step. */
+const MOVE_STEP = 10;
+const MOVE_STEP_FINE = 1;
+
 /**
- * The patch canvas: pan/zoom viewport, node dragging, cable wiring.
+ * The patch canvas: pan/zoom viewport (wheel + pinch), node dragging,
+ * cable wiring, keyboard focus for nodes (Delete/arrows, see LABS keymap).
  *
  * View state lives here (not in `App`), so panning only re-renders this
  * subtree; `NodeView`/`CableLayer` are memoised and cable paths are
@@ -67,10 +83,12 @@ export function Canvas({
 }: Props) {
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
   const [wire, setWire] = useState<PendingWire | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   const graphRef = useRef(graph);
+  const focusedRef = useRef<string | null>(null);
   // Keep refs pointing at the latest render values for event handlers.
   // (Refs are only read outside render: in effects and event handlers.)
   useLayoutEffect(() => {
@@ -79,7 +97,12 @@ export function Canvas({
   useLayoutEffect(() => {
     graphRef.current = graph;
   }, [graph]);
+  useLayoutEffect(() => {
+    focusedRef.current = focusedId;
+  }, [focusedId]);
   const inter = useRef<Interaction>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<PinchState | null>(null);
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
     const el = canvasRef.current;
@@ -113,9 +136,89 @@ export function Canvas({
     fitToNodes(graphRef.current.nodes);
   }, [fitToNodes]);
 
-  /* Global pointer handling for drag / pan / wire interactions. */
+  const onFocusNode = useCallback((id: string) => {
+    setFocusedId(id);
+  }, []);
+  const onBlurNode = useCallback(() => {
+    setFocusedId(null);
+  }, []);
+
+  /* Node-level shortcuts: Delete removes the focused node, arrows move it. */
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const shortcut = matchShortcut(e);
+      if (!shortcut || (shortcut.id !== "node.delete" && shortcut.id !== "node.move"))
+        return;
+      const id = focusedRef.current;
+      if (!id) return;
+      const node = graphRef.current.nodes.find((n) => n.id === id);
+      if (!node) {
+        setFocusedId(null); // stale focus (node removed elsewhere)
+        return;
+      }
+      e.preventDefault();
+      if (shortcut.id === "node.delete") {
+        setFocusedId(null);
+        onDelete(id);
+      } else {
+        const step = e.shiftKey ? MOVE_STEP_FINE : MOVE_STEP;
+        onMoveNode(id, node.x + shortcut.dx * step, node.y + shortcut.dy * step);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onDelete, onMoveNode]);
+
+  /* Global pointer handling: drag / pan / wire + two-pointer pinch zoom.
+   * Pointer tracking attaches natively on the canvas element (fires even
+   * when React handlers stop propagation); move/up live on the window so
+   * gestures keep working outside the element. */
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+
+    const beginPinch = () => {
+      const pts = [...pointers.current.values()];
+      if (pts.length < 2) return;
+      const r = el.getBoundingClientRect();
+      const mx = (pts[0]!.x + pts[1]!.x) / 2 - r.left;
+      const my = (pts[0]!.y + pts[1]!.y) / 2 - r.top;
+      pinch.current = {
+        d0: Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y),
+        base: { ...viewRef.current },
+        anchor: screenToWorld(viewRef.current, mx, my),
+      };
+      inter.current = null; // a second finger cancels drag/pan/wire
+      setWire(null);
+    };
+
+    const onDown = (e: PointerEvent) => {
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.current.size === 2) beginPinch();
+    };
+
     const move = (e: PointerEvent) => {
+      if (pointers.current.has(e.pointerId)) {
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      const p = pinch.current;
+      if (p && pointers.current.size >= 2) {
+        const pts = [...pointers.current.values()];
+        const r = el.getBoundingClientRect();
+        const d = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+        if (p.d0 > 0 && d > 0) {
+          setView(
+            pinchView(
+              p.base,
+              p.anchor,
+              (pts[0]!.x + pts[1]!.x) / 2 - r.left,
+              (pts[0]!.y + pts[1]!.y) / 2 - r.top,
+              d / p.d0,
+            ),
+          );
+        }
+        return;
+      }
       const it = inter.current;
       if (!it) return;
       if (it.kind === "node") {
@@ -132,11 +235,14 @@ export function Canvas({
           y: it.oy + e.clientY - it.sy,
         }));
       } else {
-        const p = toWorld(e.clientX, e.clientY);
-        setWire((w) => (w ? { ...w, x2: p.x, y2: p.y } : w));
+        const wp = toWorld(e.clientX, e.clientY);
+        setWire((w) => (w ? { ...w, x2: wp.x, y2: wp.y } : w));
       }
     };
+
     const up = (e: PointerEvent) => {
+      pointers.current.delete(e.pointerId);
+      if (pointers.current.size < 2) pinch.current = null;
       const it = inter.current;
       inter.current = null;
       if (!it || it.kind !== "wire") return;
@@ -144,17 +250,20 @@ export function Canvas({
         typeof document.elementFromPoint === "function"
           ? document.elementFromPoint(e.clientX, e.clientY)
           : null;
-      const el = hit?.closest("[data-in]") as HTMLElement | null;
-      if (el && el.dataset.type === it.type) {
-        const to = el.dataset.in;
+      const hitEl = hit?.closest("[data-in]") as HTMLElement | null;
+      if (hitEl && hitEl.dataset.type === it.type) {
+        const to = hitEl.dataset.in;
         if (to) onConnect(it.from, to, it.type);
       }
       setWire(null);
     };
+
+    el.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
+      el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
@@ -175,6 +284,9 @@ export function Canvas({
         oy: node.y,
       };
       onBringToFront(id);
+      // Grabbing a node also focuses it for Delete/arrows.
+      const root = e.currentTarget.closest("[data-node-id]");
+      if (root instanceof HTMLElement) root.focus();
     },
     [onBringToFront],
   );
@@ -233,7 +345,7 @@ export function Canvas({
   return (
     <div
       ref={canvasRef}
-      className="relative min-h-0 flex-1 cursor-default overflow-hidden"
+      className="relative min-h-0 flex-1 cursor-default touch-none overflow-hidden"
       style={{
         backgroundImage: "radial-gradient(#1f1f1f 1px, transparent 1px)",
         backgroundSize: `${28 * view.k}px ${28 * view.k}px`,
@@ -261,10 +373,13 @@ export function Canvas({
             node={n}
             wireType={wire ? wire.type : null}
             running={running}
+            focused={focusedId === n.id}
             onHeaderDown={onHeaderDown}
             onPortDown={onPortDown}
             onParam={onParam}
             onDelete={onDelete}
+            onFocusNode={onFocusNode}
+            onBlurNode={onBlurNode}
           />
         ))}
       </div>

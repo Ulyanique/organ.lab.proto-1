@@ -10,10 +10,14 @@ interface Props {
   node: GNode;
   wireType: PortType | null;
   running: boolean;
+  /** Keyboard focus (Delete/arrows act on the focused node). */
+  focused: boolean;
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
   onDelete: (id: string) => void;
+  onFocusNode: (id: string) => void;
+  onBlurNode: () => void;
 }
 
 /**
@@ -25,10 +29,13 @@ export const NodeView = memo(function NodeView({
   node,
   wireType,
   running,
+  focused,
   onHeaderDown,
   onPortDown,
   onParam,
   onDelete,
+  onFocusNode,
+  onBlurNode,
 }: Props) {
   const def = NODE_DEFS[node.type];
   const dot = useRef<HTMLSpanElement>(null);
@@ -61,8 +68,21 @@ export const NodeView = memo(function NodeView({
 
   return (
     <div
-      className="absolute border border-[#2c2c2c] bg-[#0a0a0a]"
+      className={`absolute border bg-[#0a0a0a] ${
+        focused
+          ? "z-10 border-amber-300 outline-2 outline-amber-300 outline-offset-1"
+          : "border-[#3d3d3d]"
+      }`}
       style={{ left: node.x, top: node.y, width: NODE_W }}
+      tabIndex={0}
+      role="group"
+      aria-label={def.title}
+      data-node-id={node.id}
+      onFocus={() => onFocusNode(node.id)}
+      onBlur={(e) => {
+        // Only clear focus when it leaves the node entirely (not into a control).
+        if (!e.currentTarget.contains(e.relatedTarget)) onBlurNode();
+      }}
     >
       <div
         className="relative flex cursor-grab items-center gap-2 border-b border-[#222] px-2 active:cursor-grabbing"
@@ -78,7 +98,7 @@ export const NodeView = memo(function NodeView({
           {def.title}
         </span>
         <button
-          className="h-4 w-4 text-[11px] leading-none text-[#555] hover:text-white"
+          className="h-4 w-4 text-[11px] leading-none text-[#9a9a9a] hover:text-white"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onDelete(node.id)}
           title="Удалить"
@@ -125,7 +145,7 @@ export const NodeView = memo(function NodeView({
       <div style={{ height: 6 }} />
       {def.scope && <Scope id={node.id} running={running} />}
       <div
-        className="flex items-center border-t border-[#171717] px-2 text-[9px] tracking-[0.1em] text-[#666]"
+        className="flex items-center border-t border-[#171717] px-2 text-[9px] tracking-[0.1em] text-[#9a9a9a]"
         style={{ height: FOOT }}
       >
         <div ref={status} className="truncate">

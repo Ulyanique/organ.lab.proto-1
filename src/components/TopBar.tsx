@@ -24,7 +24,7 @@ export const TopBar = memo(function TopBar({
     <header className="flex h-11 shrink-0 items-center gap-4 border-b border-[#1d1d1d] px-4">
       <div className="shrink-0 text-[11px] tracking-[0.35em] text-white">
         ORGANUM
-        <span className="ml-3 text-[#5a5a5a]">∞</span>
+        <span className="ml-3 text-[#8a8a8a]">∞</span>
       </div>
       <button
         onClick={onToggle}
@@ -37,12 +37,12 @@ export const TopBar = memo(function TopBar({
       >
         {running ? "СТОП" : "ПУСК"}
       </button>
-      <div className="w-[62px] shrink-0 text-[10px] tabular-nums tracking-widest text-[#6a6a6a]">
+      <div className="w-[62px] shrink-0 text-[10px] tabular-nums tracking-widest text-[#8a8a8a]">
         {elapsedLabel}
       </div>
       <div className="h-4 w-px shrink-0 bg-[#222]" />
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        <span className="mr-2 shrink-0 text-[9px] tracking-[0.2em] text-[#4a4a4a]">
+        <span className="mr-2 shrink-0 text-[9px] tracking-[0.2em] text-[#8a8a8a]">
           НОДА
         </span>
         {ADDABLE.map((t) => (

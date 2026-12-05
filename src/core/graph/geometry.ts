@@ -32,6 +32,22 @@ export function zoomAt(view: View, sx: number, sy: number, deltaY: number): View
 }
 
 /**
+ * Pinch-zoom step: scale `base` by `factor` while keeping the world point
+ * `anchor` (captured under the fingers when the gesture started) under the
+ * current midpoint `(sx, sy)`. Scale is clamped; the anchor still holds.
+ */
+export function pinchView(
+  base: View,
+  anchor: { x: number; y: number },
+  sx: number,
+  sy: number,
+  factor: number,
+): View {
+  const k = clamp(base.k * factor, MIN_SCALE, MAX_SCALE);
+  return { k, x: sx - anchor.x * k, y: sy - anchor.y * k };
+}
+
+/**
  * Compute a view that fits all `nodes` into a viewport of the given size,
  * centred, with padding. Scale never exceeds 1.
  */

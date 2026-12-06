@@ -51,6 +51,8 @@ export interface MenuContext {
   viewOnly?: boolean;
   /** The node target is a visual node (offers «Развернуть»). */
   visualNode?: boolean;
+  /** Node types the canvas menu may add (toolbar palette, as data). */
+  addable?: readonly { type: string; title: string }[];
   /**
    * Factory presets offered in the compact menu. On a narrow screen the
    * interchange bar is folded away, so the presets must be reachable here —
@@ -156,7 +158,12 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
 
   return [
     { id: "canvas.fit", label: "Вписать патч", hint: "F" },
-    { id: "canvas.add", label: "Добавить ноду…" },
+    // Add-in-place: every addable type, created at the menu anchor.
+    ...(context.addable ?? []).map((a, index) => ({
+      id: `add.${a.type}`,
+      label: `+ ${a.title}`,
+      separatorBefore: index === 0,
+    })),
     ...historyAfter,
   ];
 }

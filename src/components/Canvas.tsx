@@ -8,7 +8,7 @@ import {
   useState,
   type Ref,
 } from "react";
-import { NODE_DEFS } from "../core/graph/node-defs";
+import { ADDABLE, NODE_DEFS } from "../core/graph/node-defs";
 import { PRESETS } from "../core/graph/presets";
 import {
   FIT_MIN_SCALE,
@@ -20,7 +20,7 @@ import {
   type View,
 } from "../core/graph/geometry";
 import { inPos, outPos } from "../core/graph/layout";
-import type { GNode, Graph, ParamValue, PortType } from "../core/graph/types";
+import type { GNode, Graph, NodeType, ParamValue, PortType } from "../core/graph/types";
 import {
   buildMenu,
   TOOL_ACTION_EVENT,
@@ -62,6 +62,8 @@ interface Props {
   onDuplicate?: (id: string) => void;
   /** Expand a visual node into the large overlay view. */
   onExpand?: (id: string) => void;
+  /** Add a node of `type` at world coordinates (canvas context menu). */
+  onAddNode?: (type: NodeType, x: number, y: number) => void;
   canUndo?: boolean;
   canRedo?: boolean;
 }
@@ -114,6 +116,7 @@ export function Canvas({
   onDelete,
   onDuplicate,
   onExpand,
+  onAddNode,
   canUndo = false,
   canRedo = false,
 }: Props) {
@@ -269,15 +272,18 @@ export function Canvas({
         case "view.zoom-out":
           zoomBy(1 / 1.2);
           break;
-        case "canvas.add":
-          // The toolbar owns node creation; focusing its palette is the
-          // next-best action and keeps a single source of truth.
-          document.querySelector<HTMLButtonElement>("[data-palette-add]")?.focus();
-          break;
         default:
+          if (action.startsWith("add.")) {
+            // Add-in-place from the canvas menu: create at the anchor.
+            const type = action.slice(4) as NodeType;
+            if ((ADDABLE as readonly string[]).includes(type)) {
+              const world = toWorld(menu?.x ?? 0, menu?.y ?? 0);
+              onAddNode?.(type, world.x, world.y);
+            }
+          }
           // Tool-owned actions (file export/import, share, help, presets) are
           // performed by the bar that owns them; unknown ids are ignored there.
-          if (action.startsWith("tool.") || action.startsWith("preset.")) {
+          else if (action.startsWith("tool.") || action.startsWith("preset.")) {
             window.dispatchEvent(new CustomEvent(TOOL_ACTION_EVENT, { detail: action }));
           }
           break;
@@ -289,6 +295,8 @@ export function Canvas({
       onDelete,
       onDuplicate,
       onExpand,
+      onAddNode,
+      toWorld,
       onRemoveEdge,
       fitToNodes,
       zoomBy,
@@ -651,6 +659,7 @@ export function Canvas({
             canRedo,
             viewOnly: menu.viewOnly,
             presets: PRESETS,
+            addable: ADDABLE.map((t) => ({ type: t, title: NODE_DEFS[t].title })),
             visualNode: (() => {
               const t = menu.target;
               if (t.kind !== "node") return false;

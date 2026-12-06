@@ -208,7 +208,23 @@ describe("Canvas context menu", () => {
     const canvas = container.querySelector("[data-canvas]") ?? container.firstChild;
     if (!canvas) throw new Error("canvas not found");
     fireEvent.contextMenu(canvas, { clientX: 20, clientY: 30 });
-    expect(screen.getByText("Добавить ноду…")).toBeTruthy();
+    expect(screen.getByText("+ ОРГАН")).toBeTruthy();
+    expect(screen.getByText("+ СПЕКТРОГРАММА")).toBeTruthy();
+  });
+
+  it("adds a node at the menu anchor through the canvas menu", () => {
+    const onAddNode = vi.fn();
+    const { container } = mount({ onAddNode });
+    const canvas = container.querySelector("[data-canvas]") ?? container.firstChild;
+    if (!canvas) throw new Error("canvas not found");
+    fireEvent.contextMenu(canvas, { clientX: 20, clientY: 30 });
+    fireEvent.click(screen.getByText("+ СПЕКТРОГРАММА"));
+    expect(onAddNode).toHaveBeenCalledWith(
+      "spectrogram",
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("duplicates a node through the menu", () => {

@@ -158,6 +158,7 @@ export default function App() {
           onDelete={removeNode}
           onDuplicate={duplicateNode}
           onExpand={setExpandedId}
+          onAddNode={(type, x, y) => addNodeAt(type, x - NODE_W / 2, y - 30)}
           canUndo={canUndo}
           canRedo={canRedo}
         />

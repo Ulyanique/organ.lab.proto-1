@@ -38,7 +38,29 @@ describe("buildMenu", () => {
 
   it("offers canvas actions on empty space", () => {
     const ids = buildMenu({ kind: "canvas" }, ctx).map((i) => i.id);
-    expect(ids).toEqual(["canvas.fit", "canvas.add", "undo", "redo"]);
+    expect(ids).toEqual(["canvas.fit", "undo", "redo"]);
+  });
+
+  it("offers every addable node type on empty space when provided", () => {
+    const items = buildMenu(
+      { kind: "canvas" },
+      {
+        ...ctx,
+        addable: [
+          { type: "organ", title: "ОРГАН" },
+          { type: "spectrogram", title: "СПЕКТРОГРАММА" },
+        ],
+      },
+    );
+    expect(items.map((i) => i.id)).toEqual([
+      "canvas.fit",
+      "add.organ",
+      "add.spectrogram",
+      "undo",
+      "redo",
+    ]);
+    expect(items.find((i) => i.id === "add.organ")?.label).toBe("+ ОРГАН");
+    expect(items.find((i) => i.id === "add.organ")?.separatorBefore).toBe(true);
   });
 
   it("offers only view and history for the compact header menu", () => {

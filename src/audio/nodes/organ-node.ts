@@ -82,6 +82,21 @@ export function windDemandFactor(activeVoices: number): number {
 export function windSagCents(activeVoices: number): number {
   return Math.min(14, Math.max(0, activeVoices) * 1.8);
 }
+
+/**
+ * Velocity speaks: a harder key makes the pipe brighter (extra spectral
+ * tilt, on top of the tilt param) and faster to speak; a soft key is
+ * darker and slower. Real flue pipes do both — more wind at the labium
+ * excites upper partials sooner and stronger.
+ */
+export function velocityTilt(vel: number): number {
+  return (Math.min(1, Math.max(0, vel)) - 0.65) * 0.5;
+}
+
+export function velocityAttack(attack: number, vel: number): number {
+  const v = Math.min(1, Math.max(0, vel));
+  return Math.max(0.02, attack * (1.3 - 0.6 * v));
+}
 /** Speaker rotation (Leslie): rotation rate, mean horn delay, depth (s). */
 const ROTOR_RATE_HZ = 6.4;
 const ROTOR_DELAY_S = 0.017;
@@ -303,12 +318,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (pedal > 0.01 && ev.midi <= PEDAL_MAX_MIDI) {
       ranks.push({ ...PEDAL_RANK, level: pedal });
     }
+    const tilt = num(p, "tilt") + velocityTilt(ev.vel);
     const partials =
       ranks.length > 0
-        ? buildPartialsWithRanks(levels, num(p, "tilt"), ranks, f0)
-        : buildPartials(levels, num(p, "tilt"));
+        ? buildPartialsWithRanks(levels, tilt, ranks, f0)
+        : buildPartials(levels, tilt);
     if (partials.length === 0) return;
-    const atk = Math.max(0.02, num(p, "attack"));
+    const atk = velocityAttack(Math.max(0.02, num(p, "attack")), ev.vel);
     const rel = Math.max(0.1, num(p, "release"));
     const amp = VOICE_AMP * ev.vel;
     const end = t + Math.max(ev.dur, atk + 0.1);

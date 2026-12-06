@@ -6,6 +6,8 @@ import {
   OrganRuntimeNode,
   REGISTRATION_RANKS,
   REGISTRATIONS,
+  velocityAttack,
+  velocityTilt,
   windDemandFactor,
   windSagCents,
 } from "./organ-node";
@@ -135,6 +137,19 @@ describe("OrganRuntimeNode wind demand (release 6)", () => {
     expect(windSagCents(0)).toBe(0);
     expect(windSagCents(5)).toBeCloseTo(9);
     expect(windSagCents(100)).toBe(14);
+  });
+
+  it("velocityTilt brightens hard keys and darkens soft ones", () => {
+    expect(velocityTilt(0.65)).toBeCloseTo(0);
+    expect(velocityTilt(1)).toBeCloseTo(0.175);
+    expect(velocityTilt(0)).toBeCloseTo(-0.325);
+    expect(velocityTilt(2)).toBeCloseTo(0.175); // clamped
+  });
+
+  it("velocityAttack makes hard keys speak faster", () => {
+    expect(velocityAttack(1, 1)).toBeCloseTo(0.7);
+    expect(velocityAttack(1, 0)).toBeCloseTo(1.3);
+    expect(velocityAttack(0.01, 0)).toBeCloseTo(0.02); // floor
   });
 
   it("wind noise gain follows the number of active voices", () => {

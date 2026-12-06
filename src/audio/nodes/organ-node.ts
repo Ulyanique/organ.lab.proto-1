@@ -281,6 +281,8 @@ export interface VoiceRec {
   cost: number;
   started: number;
   stolen: boolean;
+  /** Cleanup already ran (end-of-life or dispose): onended must not repeat it. */
+  released: boolean;
 }
 
 export class OrganRuntimeNode extends BaseRuntimeNode {
@@ -478,6 +480,15 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (!this.windGain || !this.windLfoGain) return;
     const t = this.ctx.currentTime;
     const base = num(this.params, "wind") * WIND_GAIN * windDemandFactor(this.active);
+    // Prune before re-targeting (release 17): updateWind runs on every
+    // note on/off, and an uncancelled setTargetAtTime chain would grow
+    // the automation timeline for hours. Freezing the current value and
+    // cancelling first keeps it at two events; the trajectory is the
+    // same, since setTarget starts from the current value anyway.
+    for (const param of [this.windGain.gain, this.windLfoGain.gain]) {
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+    }
     this.windGain.gain.setTargetAtTime(base, t, 0.15);
     this.windLfoGain.gain.setTargetAtTime(base * 0.35, t, 0.15);
   }
@@ -659,6 +670,14 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // Upper partials bloom a touch later than the fundamental.
       const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
       const peak = amp * partial.gain * airDamping(f0 * partial.ratio);
+      // This partial's own tail (release 17): it stops after its own
+      // 3.8 tau + terminal fade instead of waiting for the slowest
+      // partial — upper partials used to render seconds of inaudible
+      // tail. The envelope is unchanged until −95 dB, so the sound is
+      // identical; only the wasted oscillator-seconds go away.
+      const tauP = releaseTauS(rel, partial.ratio);
+      const fadeP = end + tauP * RELEASE_TAIL_TAU * q.tail;
+      const stopP = fadeP + TERMINAL_FADE_S;
       // The hold may not truncate the attack ramp: with a slow attack
       // and a short note, `end` lands before the ramp finishes, and a
       // setValueAtTime(peak) there would jump the gain mid-ramp — a
@@ -666,15 +685,15 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // in the pathological corner the ramp itself is clipped to the
       // fade so no event ever jumps.
       const atkEnd = start + atkI;
-      const holdAt = Math.min(Math.max(end, atkEnd), fadeStart);
+      const holdAt = Math.min(Math.max(end, atkEnd), fadeP);
       const rampEnd = Math.min(atkEnd, holdAt);
       const rampPeak = peak * Math.min(1, (rampEnd - start) / atkI);
       pg.gain.setValueAtTime(0, start);
       pg.gain.linearRampToValueAtTime(rampPeak, rampEnd);
       pg.gain.setValueAtTime(rampPeak, holdAt);
-      pg.gain.setTargetAtTime(0, holdAt, releaseTauS(rel, partial.ratio));
+      pg.gain.setTargetAtTime(0, holdAt, tauP);
       // Terminal fade: from −31 dB-ish to silence before the stop.
-      pg.gain.setTargetAtTime(0, fadeStart, 0.05);
+      pg.gain.setTargetAtTime(0, fadeP, 0.05);
       pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
       voiceNodes.push(pg);
 
@@ -694,7 +713,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       osc.detune.setTargetAtTime(jitter, start, tau);
       osc.connect(pg);
       osc.start(startAt);
-      osc.stop(stopAt);
+      osc.stop(stopP);
       oscillators.push(osc);
 
       if (copyGain > 0.01 && copySet.has(pi)) {
@@ -705,8 +724,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           cg.gain.setValueAtTime(0, start);
           cg.gain.linearRampToValueAtTime(copyRampPeak, rampEnd);
           cg.gain.setValueAtTime(copyRampPeak, holdAt);
-          cg.gain.setTargetAtTime(0, holdAt, releaseTauS(rel, partial.ratio));
-          cg.gain.setTargetAtTime(0, fadeStart, 0.05);
+          cg.gain.setTargetAtTime(0, holdAt, tauP);
+          cg.gain.setTargetAtTime(0, fadeP, 0.05);
           const pan = c.createStereoPanner();
           pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));
           cg.connect(pan).connect(voiceGain);
@@ -718,7 +737,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           copy.detune.setTargetAtTime(side * copyDetune + jitter, start, tau);
           copy.connect(cg);
           copy.start(startAt);
-          copy.stop(stopAt);
+          copy.stop(stopP);
           oscillators.push(copy);
         }
       }
@@ -732,6 +751,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       cost: oscillators.length,
       started: start,
       stolen: false,
+      released: false,
     };
     this.voices.push(rec);
     this.active++;
@@ -741,23 +761,14 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     for (const osc of oscillators) {
       osc.onended = () => {
         remaining--;
-        if (remaining === 0) {
+        if (remaining === 0 && !rec.released) {
+          rec.released = true;
           this.active--;
           if (!rec.stolen) this.oscLoad -= rec.cost;
           const ix = this.voices.indexOf(rec);
           if (ix >= 0) this.voices.splice(ix, 1);
           this.updateWind();
-          // Detach this voice's taps from the shared bellows LFO —
-          // disconnecting the tap gains alone would leave the shared
-          // oscillator connected to dead nodes forever (a slow leak).
-          for (const tap of rec.bellowsTaps) {
-            try {
-              this.bellows.disconnect(tap);
-            } catch {
-              /* already disconnected */
-            }
-          }
-          for (const n of voiceNodes) n.disconnect();
+          this.teardownVoice(rec);
         }
       };
     }
@@ -800,10 +811,35 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       src.start(start, this.eng.rng() * 0.5);
       src.stop(start + Math.max(0.9, speechTauS(f0Hz) * 8));
       src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        bp2.disconnect();
         cg.disconnect();
         cg2.disconnect();
       };
     }
+  }
+
+  /**
+   * Disconnect a finished voice from the audio graph: every per-voice
+   * node (partial gains, bands, formant, pan, shaper, master) plus the
+   * shared-bellows taps. Oscillators themselves are single-use and are
+   * collected once ended and unreferenced; the next note builds fresh
+   * ones — that create/destroy cycle is the WebAudio idiom, and it is
+   * what keeps idle voices at exactly zero render cost.
+   */
+  teardownVoice(rec: VoiceRec): void {
+    // Detach this voice's taps from the shared bellows LFO —
+    // disconnecting the tap gains alone would leave the shared
+    // oscillator connected to dead nodes forever (a slow leak).
+    for (const tap of rec.bellowsTaps) {
+      try {
+        this.bellows.disconnect(tap);
+      } catch {
+        /* already disconnected */
+      }
+    }
+    for (const n of rec.nodes) n.disconnect();
   }
 
   shutdown(when: number): void {
@@ -823,7 +859,27 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   }
 
   override dispose(): void {
-    this.shutdown(this.eng.ctx?.currentTime ?? 0);
+    const now = this.eng.ctx?.currentTime ?? 0;
+    // Free every sounding voice immediately: a removed organ must not
+    // keep rendering its release tails into a disconnected output for
+    // up to ~20 s (release 17). Output disconnect (super.dispose) makes
+    // the quick stop inaudible; `released` keeps the pending onended
+    // handlers from double-counting afterwards.
+    for (const rec of this.voices) {
+      rec.released = true;
+      for (const osc of rec.oscillators) {
+        try {
+          osc.stop(now + 0.05);
+        } catch {
+          /* already stopped */
+        }
+      }
+      this.teardownVoice(rec);
+    }
+    this.voices = [];
+    this.active = 0;
+    this.oscLoad = 0;
+    this.shutdown(now);
     super.dispose();
   }
 }

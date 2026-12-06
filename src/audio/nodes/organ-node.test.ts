@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
-import { makeStubEngine } from "../../../tests/helpers/fake-audio";
+import { makeStubEngine, type FakeGainNode } from "../../../tests/helpers/fake-audio";
 import {
   airDamping,
   compassTilt,
@@ -170,10 +170,12 @@ describe("OrganRuntimeNode frequency-dependent release (release 12)", () => {
       .slice(before)
       .flatMap((o) => o.stopCalls)
       .filter((v): v is number => typeof v === "number");
-    // Release 14/15 tail: end ≈ 0.51; slowest tau (ratio ½) = (4/4)/0.45
-    // ≈ 2.22 → fade starts ≈ 0.51 + 3.8·2.22 ≈ 8.95, stop 0.3 s later.
-    expect(Math.min(...stops)).toBeGreaterThan(8.5);
-    expect(Math.min(...stops)).toBeLessThan(10.5);
+    // Release 14/15/17 tail: the voice lives until its slowest partial
+    // (ratio ½, tau ≈ 2.22) finishes: end ≈ 0.51 → stop ≈ 0.51 + 3.8·2.22
+    // + 0.3 ≈ 9.25. Upper partials stop at their own, earlier times.
+    expect(Math.max(...stops)).toBeGreaterThan(8.5);
+    expect(Math.max(...stops)).toBeLessThan(10.5);
+    expect(Math.min(...stops)).toBeLessThan(5);
   });
 
   it("caps celeste copies at MAX_CELESTE_COPIES per voice", () => {
@@ -279,8 +281,8 @@ describe("OrganRuntimeNode audio-thread diet (release 14)", () => {
       .flatMap((o) => o.stopCalls)
       .filter((v): v is number => typeof v === "number");
     // end ≈ 0.51; slowest tau is the 32′ (ratio ¼): (4/4)/0.35 ≈ 2.86
-    // → stop ≈ 0.51 + 3.8·2.86 + 0.3 ≈ 11.7 (was ≈ 0.9 before the fix).
-    expect(Math.min(...stops)).toBeGreaterThan(11);
+    // → last stop ≈ 0.51 + 3.8·2.86 + 0.3 ≈ 11.7 (was ≈ 0.9 pre-fix).
+    expect(Math.max(...stops)).toBeGreaterThan(11);
   });
 
   it("ends every partial envelope with a terminal fade to silence", () => {
@@ -683,5 +685,85 @@ describe("OrganRuntimeNode quality and voice ceiling (release 16)", () => {
     const sounding = rt.voices.filter((v) => !v.stolen);
     expect(sounding.length).toBeLessThanOrEqual(4);
     expect(rt.voices.some((v) => v.stolen)).toBe(true);
+  });
+});
+
+describe("OrganRuntimeNode voice teardown (release 17)", () => {
+  it("stops upper partials at their own tau, not the slowest one's", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = {
+      ...node.params,
+      reg: "diapason",
+      chorus: 0,
+      attack: 0.05,
+      release: 4,
+    };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 0.5, vel: 1 }, 0);
+    const stops = eng.fakeCtx.oscillators
+      .slice(before)
+      .flatMap((o) => o.stopCalls)
+      .filter((v): v is number => typeof v === "number");
+    // A spread of stop times: fast partials retire seconds before the 16′.
+    expect(Math.max(...stops) - Math.min(...stops)).toBeGreaterThan(3);
+  });
+
+  it("disconnects every voice node from the graph when the voice ends", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const beforeGains = eng.fakeCtx.gains.length;
+    const beforeOsc = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
+    const partialGains = eng.fakeCtx.gains
+      .slice(beforeGains)
+      .filter((g) => g.gain.events.length >= 5);
+    expect(partialGains.length).toBeGreaterThan(0);
+    for (const o of eng.fakeCtx.oscillators.slice(beforeOsc)) o.onended?.();
+    expect(rt.voices).toHaveLength(0);
+    for (const g of partialGains) expect(g.disconnectCalls.length).toBeGreaterThan(0);
+  });
+
+  it("dispose frees sounding voices at once and stays consistent", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 60, dur: 30, vel: 1 }, 0);
+    rt.receive({ midi: 64, dur: 30, vel: 1 }, 0);
+    expect(rt.active).toBe(2);
+    rt.dispose();
+    expect(rt.voices).toHaveLength(0);
+    expect(rt.active).toBe(0);
+    expect(rt.oscLoad).toBe(0);
+    // Dispose re-stops every oscillator at ~now (the last stop wins).
+    const lastStops = eng.fakeCtx.oscillators
+      .slice(before)
+      .map((o) => [...o.stopCalls].reverse().find((v) => typeof v === "number") ?? 0);
+    expect(Math.max(...lastStops)).toBeLessThanOrEqual(0.1);
+    // Late onended callbacks must not corrupt the counters.
+    for (const o of eng.fakeCtx.oscillators.slice(before)) o.onended?.();
+    expect(rt.active).toBe(0);
+    expect(rt.oscLoad).toBe(0);
+  });
+
+  it("wind automation is pruned instead of growing on every note", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, wind: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    rt.updateWind();
+    rt.updateWind();
+    const methods = (
+      (rt.windGain as unknown as FakeGainNode | undefined)?.gain.events ?? []
+    ).map((e) => e.method);
+    expect(
+      methods.filter((m) => m === "cancelScheduledValues").length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(methods.at(-1)).toBe("setTargetAtTime");
   });
 });

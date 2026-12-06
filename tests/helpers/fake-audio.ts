@@ -42,7 +42,8 @@ export class FakeAudioParam {
     this.events.push({ method: "setTargetAtTime", value, time, tau });
     return this;
   }
-  cancelScheduledValues(): this {
+  cancelScheduledValues(time = 0): this {
+    this.events.push({ method: "cancelScheduledValues", value: 0, time });
     return this;
   }
 }

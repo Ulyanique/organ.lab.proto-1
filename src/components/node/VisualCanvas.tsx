@@ -24,6 +24,23 @@ const F_MAX = 16000;
  */
 export function VisualCanvas({ id, kind, running, gain = 1, large = false }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const visible = useRef(true);
+
+  // Offscreen visualisers cost nothing: an observer flips the flag and
+  // the rAF loop idles (release 17). The expanded overlay is always
+  // on-screen, so it is unaffected.
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        visible.current = entries[0]?.isIntersecting ?? true;
+      },
+      { threshold: 0.02 },
+    );
+    io.observe(canvas);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -37,6 +54,7 @@ export function VisualCanvas({ id, kind, running, gain = 1, large = false }: Pro
 
     const draw = () => {
       raf = requestAnimationFrame(draw);
+      if (!visible.current) return;
       const cw = canvas.clientWidth;
       const ch = canvas.clientHeight;
       if (cw === 0 || ch === 0) return;

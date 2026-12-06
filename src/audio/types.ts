@@ -57,6 +57,8 @@ export interface RuntimeNode {
   node: GNode;
   audioIn?: AudioNode;
   audioOut?: AudioNode;
+  /** Analyser exposed for visualisation (output and visual nodes). */
+  analyserNode?: AnalyserNode;
   update: (params: Params) => void;
   tick?: (until: number) => void;
   receive?: (ev: NoteEv, t: number) => void;

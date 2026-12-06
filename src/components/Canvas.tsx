@@ -60,6 +60,8 @@ interface Props {
   onDelete: (id: string) => void;
   /** Duplicate a node next to itself (context menu). */
   onDuplicate?: (id: string) => void;
+  /** Expand a visual node into the large overlay view. */
+  onExpand?: (id: string) => void;
   canUndo?: boolean;
   canRedo?: boolean;
 }
@@ -111,6 +113,7 @@ export function Canvas({
   onParam,
   onDelete,
   onDuplicate,
+  onExpand,
   canUndo = false,
   canRedo = false,
 }: Props) {
@@ -238,6 +241,9 @@ export function Canvas({
         case "node.duplicate":
           if (nodeId) onDuplicate?.(nodeId);
           break;
+        case "node.expand":
+          if (nodeId) onExpand?.(nodeId);
+          break;
         case "node.delete":
         case "edge.delete":
           if (nodeId) onDelete(nodeId);
@@ -277,7 +283,16 @@ export function Canvas({
           break;
       }
     },
-    [menu, onBringToFront, onDelete, onDuplicate, onRemoveEdge, fitToNodes, zoomBy],
+    [
+      menu,
+      onBringToFront,
+      onDelete,
+      onDuplicate,
+      onExpand,
+      onRemoveEdge,
+      fitToNodes,
+      zoomBy,
+    ],
   );
 
   const openAnchored = useCallback(
@@ -622,6 +637,7 @@ export function Canvas({
             onPortDown={onPortDown}
             onParam={onParam}
             onDelete={onDelete}
+            onExpand={onExpand}
             onFocusNode={onFocusNode}
             onBlurNode={onBlurNode}
           />
@@ -635,6 +651,12 @@ export function Canvas({
             canRedo,
             viewOnly: menu.viewOnly,
             presets: PRESETS,
+            visualNode: (() => {
+              const t = menu.target;
+              if (t.kind !== "node") return false;
+              const n = graph.nodes.find((x) => x.id === t.nodeId);
+              return !!n && !!NODE_DEFS[n.type].visual;
+            })(),
           })}
           onSelect={runMenu}
           onClose={closeMenu}

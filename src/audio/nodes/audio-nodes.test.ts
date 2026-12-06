@@ -5,6 +5,7 @@ import type { GNode } from "../../core/graph/types";
 import {
   makeStubEngine,
   type FakeAnalyserNode,
+  type FakeNode,
   type FakeOscillatorNode,
 } from "../../../tests/helpers/fake-audio";
 import { DelayRuntimeNode } from "./delay-node";
@@ -12,6 +13,7 @@ import { FilterRuntimeNode } from "./filter-node";
 import { OutputRuntimeNode } from "./output-node";
 import { ReverbRuntimeNode } from "./reverb-node";
 import { createRuntimeNode } from "./registry";
+import { VisualRuntimeNode } from "./visual-node";
 
 describe("FilterRuntimeNode", () => {
   it("wires filter in/out and applies params", () => {
@@ -94,5 +96,26 @@ describe("createRuntimeNode registry", () => {
       type: "bogus",
     } as unknown as GNode;
     expect(() => createRuntimeNode(eng, bogus)).toThrow(/Unknown node type/);
+  });
+});
+
+describe("VisualRuntimeNode", () => {
+  it("passes audio through and exposes an analyser tap", () => {
+    const eng = makeStubEngine();
+    const rt = new VisualRuntimeNode(eng, createNode("spectrogram", 0, 0, "v"));
+    expect(rt.analyserNode.fftSize).toBe(2048);
+    expect(rt.audioIn).toBe(rt.inp);
+    expect(rt.audioOut).toBe(rt.out);
+    // Pass-through: input connects onward to the output gain.
+    expect((rt.inp as unknown as FakeNode).connections).toContain(rt.out);
+    rt.dispose();
+  });
+
+  it("applies the spectrum smoothing param only to spectrum nodes", () => {
+    const eng = makeStubEngine();
+    const rt = new VisualRuntimeNode(eng, createNode("spectrum", 0, 0, "v"));
+    rt.update({ smoothing: 0.3 });
+    expect(rt.analyserNode.smoothingTimeConstant).toBeCloseTo(0.3);
+    rt.dispose();
   });
 });

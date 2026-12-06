@@ -16,7 +16,13 @@ export type NodeType =
   | "filter"
   | "delay"
   | "reverb"
+  | "spectrum"
+  | "spectrogram"
+  | "wave"
   | "output";
+
+/** Purely visual node kinds (analyser taps; the signal passes through). */
+export type VisualKind = "spectrum" | "spectrogram" | "wave";
 
 export type ParamValue = number | string;
 export type Params = Record<string, ParamValue>;
@@ -69,4 +75,6 @@ export interface NodeDef {
   output: PortType | null;
   params: ParamSpec[];
   scope?: boolean;
+  /** Visual nodes render a live analyser canvas and can expand large. */
+  visual?: VisualKind;
 }

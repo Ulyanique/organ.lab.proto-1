@@ -49,6 +49,8 @@ export interface MenuContext {
   canRedo: boolean;
   /** True when the menu is opened from a compact header (`⋯`), not a target. */
   viewOnly?: boolean;
+  /** The node target is a visual node (offers «Развернуть»). */
+  visualNode?: boolean;
   /**
    * Factory presets offered in the compact menu. On a narrow screen the
    * interchange bar is folded away, so the presets must be reachable here —
@@ -132,6 +134,7 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
     return [
       { id: "node.front", label: "На передний план" },
       { id: "node.fit", label: "Показать в центре" },
+      ...(context.visualNode ? [{ id: "node.expand", label: "Развернуть" }] : []),
       { id: "node.duplicate", label: "Дублировать" },
       {
         id: "node.delete",

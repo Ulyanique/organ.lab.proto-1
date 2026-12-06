@@ -10,6 +10,7 @@ import { OutputRuntimeNode } from "./output-node";
 import { PedalRuntimeNode } from "./pedal-node";
 import { ReverbRuntimeNode } from "./reverb-node";
 import { ScaleRuntimeNode } from "./scale-node";
+import { VisualRuntimeNode } from "./visual-node";
 
 function assertNever(value: never): never {
   throw new Error(`Unknown node type: ${String(value)}`);
@@ -36,6 +37,10 @@ export function createRuntimeNode(eng: EnginePort, node: GNode): RuntimeNode {
       return new DelayRuntimeNode(eng, node);
     case "reverb":
       return new ReverbRuntimeNode(eng, node);
+    case "spectrum":
+    case "spectrogram":
+    case "wave":
+      return new VisualRuntimeNode(eng, node);
     case "output":
       return new OutputRuntimeNode(eng, node);
     default:

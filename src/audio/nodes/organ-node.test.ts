@@ -10,6 +10,7 @@ import {
   MAX_VOICES,
   OrganRuntimeNode,
   pipeJitterCents,
+  QUALITY_PRESETS,
   REGISTRATION_RANKS,
   REGISTRATIONS,
   releaseTauS,
@@ -48,7 +49,9 @@ describe("OrganRuntimeNode.receive", () => {
       .filter((o) => o.frequency.value >= 20);
     expect(partialOscs.length).toBe(5);
     expect(rt.active).toBe(1);
-    expect(eng.notifies).toContainEqual(expect.objectContaining({ msg: "ГОЛОСОВ 1" }));
+    expect(eng.notifies).toContainEqual(
+      expect.objectContaining({ msg: "ГОЛОСОВ 1/30 · ОСЦ 6/384" }),
+    );
   });
 
   it("places partial oscillators at f0 × ratio", () => {
@@ -625,5 +628,60 @@ describe("OrganRuntimeNode stereo collapse", () => {
     const pans = eng.fakeCtx.panners.slice(before).map((p) => p.pan.value);
     expect(pans.length).toBeGreaterThan(0);
     expect(pans.every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe("OrganRuntimeNode quality and voice ceiling (release 16)", () => {
+  it("quality presets scale budget, celeste and tail", () => {
+    expect(QUALITY_PRESETS.eco?.osc).toBeLessThan(QUALITY_PRESETS.std?.osc ?? 0);
+    expect(QUALITY_PRESETS.max?.osc).toBeGreaterThan(QUALITY_PRESETS.std?.osc ?? 0);
+    expect(QUALITY_PRESETS.eco?.celeste).toBe(0);
+    expect(QUALITY_PRESETS.std?.celeste).toBe(MAX_CELESTE_COPIES);
+    expect(QUALITY_PRESETS.std?.osc).toBe(MAX_OSCILLATORS);
+    expect(QUALITY_PRESETS.eco?.tail).toBeLessThan(QUALITY_PRESETS.std?.tail ?? 0);
+  });
+
+  it("eco quality refuses at its own smaller oscillator budget", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, quality: "eco" };
+    const rt = new OrganRuntimeNode(eng, node);
+    rt.active = 10;
+    rt.oscLoad = QUALITY_PRESETS.eco?.osc ?? 0;
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 60, dur: 1, vel: 1 }, 0);
+    expect(eng.fakeCtx.oscillators.length).toBe(before);
+    // The same load is fine at std quality.
+    rt.node = { ...node, params: { ...node.params, quality: "std" } };
+    rt.update(rt.node.params);
+    rt.receive({ midi: 60, dur: 1, vel: 1 }, 0);
+    expect(eng.fakeCtx.oscillators.length).toBeGreaterThan(before);
+  });
+
+  it("eco quality builds no celeste copies, max builds four", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "tutti", chorus: 1, quality: "eco" };
+    const rt = new OrganRuntimeNode(eng, node);
+    let before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 57, dur: 2, vel: 1 }, 0);
+    const ecoTotal = eng.fakeCtx.oscillators.length - before;
+    rt.update({ ...node.params, quality: "max" });
+    before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 57, dur: 2, vel: 1 }, 0);
+    const maxTotal = eng.fakeCtx.oscillators.length - before;
+    // Same partials and LFOs; the difference is exactly the 4 copies.
+    expect(maxTotal - ecoTotal).toBe(4);
+  });
+
+  it("the ГОЛОСА param caps simultaneous sounding voices", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, voices: 4 };
+    const rt = new OrganRuntimeNode(eng, node);
+    for (const m of [60, 62, 64, 65, 67, 69]) rt.receive({ midi: m, dur: 5, vel: 1 }, 0);
+    const sounding = rt.voices.filter((v) => !v.stolen);
+    expect(sounding.length).toBeLessThanOrEqual(4);
+    expect(rt.voices.some((v) => v.stolen)).toBe(true);
   });
 });

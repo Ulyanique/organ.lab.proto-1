@@ -4,6 +4,12 @@ import { createNode } from "./graph-ops";
 import { NODE_W, nodeHeight, outPos, inPos } from "./layout";
 
 describe("layout", () => {
+  it("visual nodes reserve canvas height", () => {
+    const spec = createNode("spectrogram", 0, 0, "sp"); // 1 param + visual
+    const output = createNode("output", 0, 0, "o2"); // 1 param + scope (54)
+    expect(nodeHeight(spec)).toBe(nodeHeight(output) + 10); // visual 64
+  });
+
   it("computes node height from the definition", () => {
     const scale = createNode("scale", 0, 0, "s"); // 4 params
     const output = createNode("output", 0, 0, "o"); // 1 param + scope

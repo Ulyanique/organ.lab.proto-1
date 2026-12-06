@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Canvas, type CanvasHandle } from "../components/Canvas";
 import { Footer } from "../components/Footer";
 import { HelpOverlay } from "../components/HelpOverlay";
+import { VisualOverlay } from "../components/VisualOverlay";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
 import { defaultGraph } from "../core/graph/default-graph";
@@ -41,6 +42,10 @@ export default function App() {
   const midi = useMidi({ running });
   const canvasRef = useRef<CanvasHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const expandedNode = expandedId
+    ? (graph.nodes.find((n) => n.id === expandedId) ?? null)
+    : null;
 
   // Dirty baseline: JSON of the loaded/imported/exported patch. Auto-save
   // to localStorage is separate — this marks divergence from the patch the
@@ -152,12 +157,18 @@ export default function App() {
           onParam={setParam}
           onDelete={removeNode}
           onDuplicate={duplicateNode}
+          onExpand={setExpandedId}
           canUndo={canUndo}
           canRedo={canRedo}
         />
       </main>
       <Footer />
       <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <VisualOverlay
+        node={expandedNode}
+        running={running}
+        onClose={() => setExpandedId(null)}
+      />
     </div>
   );
 }

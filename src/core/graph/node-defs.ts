@@ -163,6 +163,17 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
       r("pedal", "ПЕДАЛЬ", 0, 1, 0.05, 0.35),
       r("tilt", "НАКЛОН", -1, 1, 0.05, 0),
       r("level", "УРОВЕНЬ", 0, 1, 0.05, 0.7),
+      s(
+        "quality",
+        "КАЧЕСТВО",
+        [
+          ["eco", "ЭКОНОМ"],
+          ["std", "БАЛАНС"],
+          ["max", "МАКС"],
+        ],
+        "std",
+      ),
+      r("voices", "ГОЛОСА", 4, 36, 1, 30),
     ],
   },
   filter: {
@@ -200,6 +211,30 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
       r("mix", "МИКС", 0, 1, 0.01, 0.5),
     ],
   },
+  spectrum: {
+    type: "spectrum",
+    title: "СПЕКТР",
+    input: "audio",
+    output: "audio",
+    visual: "spectrum",
+    params: [r("smoothing", "СГЛАЖ.", 0, 0.95, 0.05, 0.75)],
+  },
+  spectrogram: {
+    type: "spectrogram",
+    title: "СПЕКТРОГРАММА",
+    input: "audio",
+    output: "audio",
+    visual: "spectrogram",
+    params: [r("gain", "ЯРКОСТЬ", 0.5, 3, 0.1, 1.4)],
+  },
+  wave: {
+    type: "wave",
+    title: "ВОЛНА",
+    input: "audio",
+    output: "audio",
+    visual: "wave",
+    params: [r("gain", "УСИЛ.", 0.5, 4, 0.25, 1)],
+  },
   output: {
     type: "output",
     title: "ВЫХОД",
@@ -221,5 +256,8 @@ export const ADDABLE: NodeType[] = [
   "filter",
   "delay",
   "reverb",
+  "spectrum",
+  "spectrogram",
+  "wave",
   "output",
 ];

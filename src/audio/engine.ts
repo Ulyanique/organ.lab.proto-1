@@ -2,6 +2,7 @@ import { defaultRng, type Rng } from "../lib/rng";
 import { NODE_DEFS } from "../core/graph/node-defs";
 import type { GEdge, GNode, Params } from "../core/graph/types";
 import { createRuntimeNode } from "./nodes/registry";
+import { OrganRuntimeNode } from "./nodes/organ-node";
 import { OutputRuntimeNode } from "./nodes/output-node";
 import { ScaleRuntimeNode } from "./nodes/scale-node";
 import type { EnginePort, NoteEv, RuntimeNode, ScaleLike } from "./types";
@@ -20,6 +21,19 @@ const SCHEDULE_AHEAD_S = 2.4;
 const FADE_IN_S = 2.5;
 const FADE_OUT_TAU_S = 0.3;
 const TEARDOWN_DELAY_MS = 2200;
+
+/**
+ * Load line for the output node's status (release 16): live voices and
+ * oscillators across every organ — the render-thread cost the user can
+ * actually act on (КАЧЕСТВО / ГОЛОСА) — plus the scheduler lag in ms.
+ */
+export function formatLoadStats(
+  voices: number,
+  oscillators: number,
+  lagMs: number,
+): string {
+  return `ПОТОК: ГОЛОСОВ ${voices} · ОСЦ ${oscillators} · ЛАГ ${lagMs} МС`;
+}
 
 /**
  * Audio engine: owns the `AudioContext`, the runtime-node instances and the
@@ -49,6 +63,9 @@ export class Engine implements EnginePort {
   private conns: [AudioNode, AudioNode][] = [];
   private edgeSig = "";
   private timer: number | undefined;
+  private lastTickMs = 0;
+  private lagEmaMs = 0;
+  private tickCount = 0;
 
   constructor(options: EngineOptions = {}) {
     this.rng = options.rng ?? defaultRng;
@@ -178,8 +195,32 @@ export class Engine implements EnginePort {
 
   private tick(): void {
     if (!this.ctx) return;
+    // Scheduler lag: how late this tick fired versus its interval — the
+    // main-thread half of the click story, shown next to the load line.
+    const nowMs = performance.now();
+    if (this.lastTickMs > 0) {
+      const lag = Math.max(0, nowMs - this.lastTickMs - TICK_INTERVAL_MS);
+      this.lagEmaMs = this.lagEmaMs * 0.7 + lag * 0.3;
+    }
+    this.lastTickMs = nowMs;
     const until = this.ctx.currentTime + SCHEDULE_AHEAD_S;
     this.rts.forEach((rt) => rt.tick?.(until));
+    // Load metrics ~once a second onto every output node's status line.
+    if (++this.tickCount % 7 === 0) {
+      let voices = 0;
+      let oscillators = 0;
+      const outputs: string[] = [];
+      for (const rt of this.rts.values()) {
+        if (rt instanceof OrganRuntimeNode) {
+          voices += rt.active;
+          oscillators += rt.oscLoad;
+        } else if (rt instanceof OutputRuntimeNode) {
+          outputs.push(rt.node.id);
+        }
+      }
+      const msg = formatLoadStats(voices, oscillators, Math.round(this.lagEmaMs));
+      for (const id of outputs) this.notify(id, msg, this.ctx.currentTime);
+    }
   }
 
   emit(fromId: string, ev: NoteEv, t: number): void {
@@ -235,10 +276,9 @@ export class Engine implements EnginePort {
     };
   }
 
-  /** Analyser of an output node, for the oscilloscope view. */
+  /** Analyser of a node that exposes one (output and visual nodes). */
   analyser(id: string): AnalyserNode | null {
-    const rt = this.rts.get(id);
-    return rt instanceof OutputRuntimeNode ? rt.analyserNode : null;
+    return this.rts.get(id)?.analyserNode ?? null;
   }
 }
 

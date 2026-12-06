@@ -5,6 +5,7 @@ import { NodeView } from "./NodeView";
 
 function renderNode(type: Parameters<typeof createNode>[0] = "organ") {
   const handlers = {
+    onExpand: vi.fn(),
     onHeaderDown: vi.fn(),
     onPortDown: vi.fn(),
     onParam: vi.fn(),
@@ -43,6 +44,19 @@ describe("NodeView", () => {
     const { handlers } = renderNode("output");
     fireEvent.change(screen.getByLabelText("ГРОМК."), { target: { value: "0.4" } });
     expect(handlers.onParam).toHaveBeenCalledWith("node-output", "volume", 0.4);
+  });
+
+  it("organ exposes the quality and voice-ceiling controls", () => {
+    renderNode("organ");
+    expect(screen.getByLabelText("КАЧЕСТВО")).toBeTruthy();
+    expect(screen.getByLabelText("ГОЛОСА")).toBeTruthy();
+  });
+
+  it("visual nodes render a canvas and an expand button", () => {
+    const { handlers } = renderNode("spectrogram");
+    expect(document.querySelector("canvas")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Развернуть: СПЕКТРОГРАММА"));
+    expect(handlers.onExpand).toHaveBeenCalledWith("node-spectrogram");
   });
 
   it("exposes input/output ports with data attributes for wiring", () => {

@@ -3,7 +3,7 @@ import { defaultGraph } from "../core/graph/default-graph";
 import { createNode } from "../core/graph/graph-ops";
 import { mulberry32 } from "../lib/rng";
 import { FakeAudioContext } from "../../tests/helpers/fake-audio";
-import { Engine } from "./engine";
+import { Engine, formatLoadStats } from "./engine";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -172,5 +172,12 @@ describe("Engine messaging", () => {
     // The organ (note input) sounds; the filter (audio input) is skipped.
     expect(fake.oscillators.length).toBeGreaterThan(before);
     engine.stop();
+  });
+});
+
+describe("formatLoadStats (release 16)", () => {
+  it("formats voices, oscillators and scheduler lag", () => {
+    expect(formatLoadStats(12, 234, 3)).toBe("ПОТОК: ГОЛОСОВ 12 · ОСЦ 234 · ЛАГ 3 МС");
+    expect(formatLoadStats(0, 0, 0)).toBe("ПОТОК: ГОЛОСОВ 0 · ОСЦ 0 · ЛАГ 0 МС");
   });
 });

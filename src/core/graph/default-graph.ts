@@ -4,7 +4,8 @@ import type { GEdge, GNode, Graph, NodeType, Params } from "./types";
 
 /**
  * The factory patch: a slow-breathing organ texture.
- * scale → chords/pedal/melody → three organs → delay → reverb → output.
+ * scale → chords/pedal/melody → three organs → delay → reverb →
+ * spectrogram (visual tap) → output.
  */
 export function defaultGraph(): Graph {
   const mk = (
@@ -60,7 +61,8 @@ export function defaultGraph(): Graph {
     // patch's render cost (release 15 attribution) — 6 s is still a
     // cathedral, and the headroom is worth more than the extra tail.
     mk("reverb", "reverb", W * 5, 230, { decay: 6 }),
-    mk("out", "output", W * 6, 230),
+    mk("spec", "spectrogram", W * 6, 230),
+    mk("out", "output", W * 7, 230),
   ];
   const e = (from: string, to: string): GEdge => ({ id: edgeId(from, to), from, to });
   const edges: GEdge[] = [
@@ -76,7 +78,8 @@ export function defaultGraph(): Graph {
     e("orgB", "delay"),
     e("orgC", "delay"),
     e("delay", "reverb"),
-    e("reverb", "out"),
+    e("reverb", "spec"),
+    e("spec", "out"),
   ];
   return { nodes, edges };
 }

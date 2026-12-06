@@ -185,14 +185,14 @@ async function main() {
       );
       check(`${label}: no horizontal scroll`, noHScroll);
 
-      // Factory patch = 11 nodes, 3 of them organs. Count by node root
+      // Factory patch = 12 nodes, 3 of them organs. Count by node root
       // (data-node-id) and by title element, not by free text (the header
       // wordmark and "+ ОРГАН" button also contain "ОРГАН").
       const nodeCount = await page.locator("[data-node-id]").count();
       const organs = await page.getByText("ОРГАН", { exact: true }).count();
       check(
         `${label}: factory patch rendered`,
-        nodeCount === 11 && organs === 3,
+        nodeCount === 12 && organs === 3,
         `${nodeCount} nodes, ${organs} ОРГАН titles`,
       );
       check(
@@ -450,7 +450,7 @@ async function main() {
       }
       check(
         "pwa: offline reload serves the app",
-        offlineNodes === 11,
+        offlineNodes === 12,
         `${offlineNodes} nodes`,
       );
       if (offlineNodes > 0) {

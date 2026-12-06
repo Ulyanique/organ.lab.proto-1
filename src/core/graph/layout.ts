@@ -7,12 +7,21 @@ export const HEAD = 28;
 export const ROW = 22;
 export const FOOT = 24;
 export const SCOPE_H = 54;
+export const VISUAL_H = 64;
 export const PORT_Y = 15;
 
 /** Total rendered height of a node, derived from its definition. */
 export function nodeHeight(node: GNode): number {
   const def = NODE_DEFS[node.type];
-  return HEAD + 2 + def.params.length * ROW + 6 + (def.scope ? SCOPE_H : 0) + FOOT;
+  return (
+    HEAD +
+    2 +
+    def.params.length * ROW +
+    6 +
+    (def.scope ? SCOPE_H : 0) +
+    (def.visual ? VISUAL_H : 0) +
+    FOOT
+  );
 }
 
 /** World position of the node's output port (right edge). */

@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef } from "react";
 import { engine } from "../../audio/engine";
 import { NODE_DEFS } from "../../core/graph/node-defs";
-import { FOOT, HEAD, NODE_W } from "../../core/graph/layout";
+import { FOOT, HEAD, NODE_W, VISUAL_H } from "../../core/graph/layout";
 import type { GNode, ParamValue, PortType } from "../../core/graph/types";
 import { ParamRow } from "./ParamRow";
 import { Scope } from "./Scope";
+import { VisualCanvas } from "./VisualCanvas";
 
 interface Props {
   node: GNode;
@@ -16,6 +17,8 @@ interface Props {
   onLongPress?: (x: number, y: number) => void;
   /** Explicit "⋯" affordance so the menu is reachable without gestures. */
   onOpenMenu?: (x: number, y: number) => void;
+  /** Expand a visual node into the large overlay view. */
+  onExpand?: (id: string) => void;
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
@@ -36,6 +39,7 @@ export const NodeView = memo(function NodeView({
   focused,
   onLongPress,
   onOpenMenu,
+  onExpand,
   onHeaderDown,
   onPortDown,
   onParam,
@@ -133,6 +137,17 @@ export const NodeView = memo(function NodeView({
         <span className="flex-1 truncate text-[10px] tracking-[0.22em] text-[#e6e6e6]">
           {def.title}
         </span>
+        {def.visual && (
+          <button
+            className="flex h-6 w-6 shrink-0 items-center justify-center text-[11px] leading-none text-[#9a9a9a] hover:text-white"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onExpand?.(node.id)}
+            title="Развернуть"
+            aria-label={`Развернуть: ${def.title}`}
+          >
+            ⤢
+          </button>
+        )}
         <button
           className="flex h-6 w-6 shrink-0 items-center justify-center text-[11px] leading-none text-[#9a9a9a] hover:text-white"
           onPointerDown={(e) => e.stopPropagation()}
@@ -194,6 +209,20 @@ export const NodeView = memo(function NodeView({
       </div>
       <div style={{ height: 6 }} />
       {def.scope && <Scope id={node.id} running={running} />}
+      {def.visual && (
+        <div
+          className="px-2"
+          style={{ height: VISUAL_H }}
+          onDoubleClick={() => onExpand?.(node.id)}
+        >
+          <VisualCanvas
+            id={node.id}
+            kind={def.visual}
+            running={running}
+            gain={Number(node.params.gain ?? 1)}
+          />
+        </div>
+      )}
       <div
         className="flex items-center border-t border-[#171717] px-2 text-[9px] tracking-[0.1em] text-[#9a9a9a]"
         style={{ height: FOOT }}

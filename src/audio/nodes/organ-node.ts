@@ -100,6 +100,34 @@ export const TERMINAL_FADE_S = 0.3;
  * generated harmonics below vel 0.5 sit under −60 dB). */
 export const FORTE_SHAPER_MIN_VEL = 0.5;
 
+/**
+ * Quality presets (release 16, user-facing КАЧЕСТВО): the render-thread
+ * budget a voice may consume, traded against richness. ЭКОНОМ halves the
+ * oscillator budget, drops celeste copies and shortens tails; МАКС
+ * raises everything for strong machines. БАЛАНС is the tuned default.
+ * The voice ceiling itself is the separate ГОЛОСА parameter.
+ */
+export interface QualityPreset {
+  /** Oscillator budget per organ node. */
+  osc: number;
+  /** Celeste copies per voice (strongest partials, L/R pairs). */
+  celeste: number;
+  /** Release-tail length multiplier. */
+  tail: number;
+}
+
+const STD_QUALITY: QualityPreset = {
+  osc: MAX_OSCILLATORS,
+  celeste: MAX_CELESTE_COPIES,
+  tail: 1,
+};
+
+export const QUALITY_PRESETS: Record<string, QualityPreset> = {
+  eco: { osc: 192, celeste: 0, tail: 0.75 },
+  std: STD_QUALITY,
+  max: { osc: 576, celeste: 4, tail: 1.15 },
+};
+
 const TREMOLO_RATE_HZ = 4.6;
 /**
  * Voice amplitude at velocity 1. Tuned so a single diapason voice peaks
@@ -494,13 +522,20 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         ? buildPartialsWithRanks(levels, tilt, ranks, f0)
         : buildPartials(levels, tilt);
     if (partials.length === 0) return;
+    // User quality: render budget, celeste richness, tail length and the
+    // voice ceiling (ГОЛОСА) all scale from the node params (release 16).
+    const q = QUALITY_PRESETS[p.quality as string] ?? STD_QUALITY;
+    const voicesRaw = Number(p.voices);
+    const voiceCap = Number.isFinite(voicesRaw)
+      ? Math.min(36, Math.max(4, Math.round(voicesRaw)))
+      : MAX_VOICES;
     // Celeste copies go to the strongest partials only (budget audit).
     const copySet = new Set(
       partials
         .map((pt, i) => ({ g: pt.gain, i }))
         .filter((x) => x.g >= CHORUS_MIN_GAIN)
         .sort((a, b) => b.g - a.g)
-        .slice(0, Math.floor(MAX_CELESTE_COPIES / 2))
+        .slice(0, Math.floor(q.celeste / 2))
         .map((x) => x.i),
     );
     const estCopies = num(p, "chorus") * 0.4 > 0.01 ? copySet.size * 2 : 0;
@@ -509,13 +544,12 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     // refusing, up to a few times; refuse only when nothing can fade.
     let guard = 0;
     while (
-      (this.active >= MAX_VOICES ||
-        (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS)) &&
+      (this.active >= voiceCap || (this.active >= 4 && this.oscLoad + estOsc > q.osc)) &&
       guard++ < 4
     ) {
       if (!this.stealOldest(c.currentTime)) return;
     }
-    if (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS) return;
+    if (this.active >= 4 && this.oscLoad + estOsc > q.osc) return;
     // Click hardening: the engine schedules 2.4 s ahead; if the main
     // thread stalls, t lands in the past and envelopes would start at
     // peak instantly — a click. Never start a voice in the past.
@@ -532,7 +566,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     // The slowest partial sets the stop time — explicitly the maximum
     // tau, so no partial (32′ included) can shorten the voice's life.
     const slowestTau = Math.max(...partials.map((pt) => releaseTauS(rel, pt.ratio)));
-    const fadeStart = end + slowestTau * RELEASE_TAIL_TAU;
+    const fadeStart = end + slowestTau * RELEASE_TAIL_TAU * q.tail;
     const stopAt = fadeStart + TERMINAL_FADE_S;
 
     // Celeste: fixed-detune copies of each strong partial, one flat copy
@@ -727,7 +761,11 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         }
       };
     }
-    this.eng.notify(this.node.id, `ГОЛОСОВ ${this.active}`, t);
+    this.eng.notify(
+      this.node.id,
+      `ГОЛОСОВ ${this.active}/${voiceCap} · ОСЦ ${this.oscLoad}/${q.osc}`,
+      t,
+    );
 
     const chiff = num(p, "chiff");
     const noise = this.eng.noise;

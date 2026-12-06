@@ -125,6 +125,40 @@ export function pipeJitterCents(ratio: number, randomUnit: number): number {
   const spread = Math.min(6, 1.5 + ratio * 0.35);
   return (randomUnit * 2 - 1) * spread;
 }
+
+/**
+ * Pipe speech: a flue pipe does not start on pitch. The edge tone
+ * settles from below over a time that grows with pipe length — big
+ * pipes scoop audibly, small ones speak almost at once.
+ */
+export function speechScoopCents(f0: number): number {
+  return 2 + 16 * Math.min(1, 130 / Math.max(20, f0));
+}
+
+export function speechTauS(f0: number): number {
+  return 0.05 + 0.28 * Math.min(1, 130 / Math.max(20, f0));
+}
+
+/** Saturation drive of the forte nonlinearity, by velocity. */
+export function forteDrive(vel: number): number {
+  return 1 + Math.min(1, Math.max(0, vel)) * 2.2;
+}
+
+/**
+ * Forte nonlinearity curve: a soft tanh whose drive grows with
+ * velocity. Near-linear for soft notes; on forte it generates the
+ * extra harmonics a hard-blown pipe produces. Normalized to peak 1.
+ */
+export function forteCurve(vel: number): Float32Array<ArrayBuffer> {
+  const drive = forteDrive(vel);
+  const curve = new Float32Array(256);
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 127.5 - 1;
+    curve[i] = Math.tanh(drive * x) / norm;
+  }
+  return curve;
+}
 /** Speaker rotation (Leslie): rotation rate, mean horn delay, depth (s). */
 const ROTOR_RATE_HZ = 6.4;
 const ROTOR_DELAY_S = 0.017;
@@ -387,7 +421,23 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     bandLow.connect(voicePan);
     const bandHigh = c.createGain();
     bandHigh.gain.value = 0.97;
-    bandHigh.connect(voicePan);
+    // Forte nonlinearity on the upper band only: soft notes stay clean,
+    // hard-blown ones grow extra harmonics (intermodulation included).
+    // Partial sums are quiet (~0.05), so a pre-gain pushes them into
+    // the tanh bend; the post-gain restores the small-signal level.
+    const drive = forteDrive(ev.vel);
+    const preGain = 3 + ev.vel * 7;
+    const shaperIn = c.createGain();
+    shaperIn.gain.value = preGain;
+    const shaper = c.createWaveShaper();
+    shaper.curve = forteCurve(ev.vel);
+    shaper.oversample = "2x";
+    const shaperOut = c.createGain();
+    shaperOut.gain.value = Math.tanh(drive) / (drive * preGain);
+    bandHigh.connect(shaperIn);
+    shaperIn.connect(shaper);
+    shaper.connect(shaperOut);
+    shaperOut.connect(voicePan);
     const slowLfo = c.createOscillator();
     slowLfo.frequency.value = 0.09 + this.eng.rng() * 0.12;
     const slowDepthLow = c.createGain();
@@ -410,6 +460,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       voicePan,
       bandLow,
       bandHigh,
+      shaperIn,
+      shaper,
+      shaperOut,
       slowDepthLow,
       slowDepthHigh,
       fastDepthHigh,
@@ -431,13 +484,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // perfectly harmonic nor phase-aligned, and repeats differ.
       const jitter = pipeJitterCents(partial.ratio, this.eng.rng());
       const startAt = t + this.eng.rng() * 0.0025;
+      // Speech: each pipe (partial) scoops up to pitch from below, big
+      // pipes slower; wind sag (release 6) adds on top of the scoop.
+      const partialFreq = f0 * partial.ratio;
+      const scoop = speechScoopCents(partialFreq);
+      const tau = Math.max(speechTauS(partialFreq), sag > 0.5 ? 0.35 : 0);
       const osc = c.createOscillator();
-      osc.frequency.value = f0 * partial.ratio;
+      osc.frequency.value = partialFreq;
       osc.detune.value = jitter;
-      if (sag > 0.5) {
-        osc.detune.setValueAtTime(jitter - sag, t);
-        osc.detune.setTargetAtTime(jitter, t, 0.35);
-      }
+      osc.detune.setValueAtTime(jitter - sag - scoop, t);
+      osc.detune.setTargetAtTime(jitter, t, tau);
       osc.connect(pg);
       osc.start(startAt);
       osc.stop(stopAt);
@@ -457,10 +513,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           const copy = c.createOscillator();
           copy.frequency.value = f0 * partial.ratio;
           copy.detune.value = side * copyDetune + jitter;
-          if (sag > 0.5) {
-            copy.detune.setValueAtTime(side * copyDetune + jitter - sag, t);
-            copy.detune.setTargetAtTime(side * copyDetune + jitter, t, 0.35);
-          }
+          copy.detune.setValueAtTime(side * copyDetune + jitter - sag - scoop, t);
+          copy.detune.setTargetAtTime(side * copyDetune + jitter, t, tau);
           copy.connect(cg);
           copy.start(startAt);
           copy.stop(stopAt);
@@ -489,18 +543,34 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (chiff > 0.02 && noise) {
       const src = c.createBufferSource();
       src.buffer = noise;
+      const f0Hz = midiToFrequency(ev.midi);
+      // Short chiff click at the edge tone…
       const bp = c.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.value = Math.min(9000, midiToFrequency(ev.midi) * 2);
+      bp.frequency.value = Math.min(9000, f0Hz * 2);
       bp.Q.value = 3;
       const cg = c.createGain();
       cg.gain.setValueAtTime(0, t);
       cg.gain.linearRampToValueAtTime(chiff * 0.35 * ev.vel, t + Math.min(0.03, atk));
       cg.gain.setTargetAtTime(0, t + 0.03, 0.08);
+      // …and a longer breath that lasts as long as the pipe's speech
+      // (big pipes breathe longer), lower and darker than the click.
+      const bp2 = c.createBiquadFilter();
+      bp2.type = "bandpass";
+      bp2.frequency.value = Math.min(7000, f0Hz * 1.5);
+      bp2.Q.value = 1.1;
+      const cg2 = c.createGain();
+      cg2.gain.setValueAtTime(0, t);
+      cg2.gain.linearRampToValueAtTime(chiff * 0.16 * ev.vel, t + Math.min(0.05, atk));
+      cg2.gain.setTargetAtTime(0, t + 0.04, speechTauS(f0Hz) * 1.6);
       src.connect(bp).connect(cg).connect(this.bus);
+      src.connect(bp2).connect(cg2).connect(this.bus);
       src.start(t, this.eng.rng() * 0.5);
-      src.stop(t + 0.7);
-      src.onended = () => cg.disconnect();
+      src.stop(t + Math.max(0.7, speechTauS(f0Hz) * 6));
+      src.onended = () => {
+        cg.disconnect();
+        cg2.disconnect();
+      };
     }
   }
 

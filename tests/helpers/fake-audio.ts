@@ -144,6 +144,11 @@ export class FakeStereoPannerNode extends FakeNode {
   pan = new FakeAudioParam(0);
 }
 
+export class FakeWaveShaperNode extends FakeNode {
+  curve: Float32Array | null = null;
+  oversample: string = "none";
+}
+
 export class FakeChannelSplitterNode extends FakeNode {
   numberOfOutputs = 2;
 }
@@ -179,6 +184,7 @@ export class FakeAudioContext {
   bufferSources: FakeBufferSourceNode[] = [];
   compressors: FakeDynamicsCompressorNode[] = [];
   panners: FakeStereoPannerNode[] = [];
+  shapers: FakeWaveShaperNode[] = [];
   splitters: FakeChannelSplitterNode[] = [];
   mergers: FakeChannelMergerNode[] = [];
   resumed = false;
@@ -236,6 +242,11 @@ export class FakeAudioContext {
   createStereoPanner(): FakeStereoPannerNode {
     const node = new FakeStereoPannerNode(this);
     this.panners.push(node);
+    return node;
+  }
+  createWaveShaper(): FakeWaveShaperNode {
+    const node = new FakeWaveShaperNode(this);
+    this.shapers.push(node);
     return node;
   }
   createChannelSplitter(): FakeChannelSplitterNode {

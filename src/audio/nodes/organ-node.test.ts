@@ -4,11 +4,14 @@ import { makeStubEngine } from "../../../tests/helpers/fake-audio";
 import {
   airDamping,
   compassTilt,
+  forteCurve,
   MAX_VOICES,
   OrganRuntimeNode,
   pipeJitterCents,
   REGISTRATION_RANKS,
   REGISTRATIONS,
+  speechScoopCents,
+  speechTauS,
   velocityAttack,
   velocityTilt,
   windDemandFactor,
@@ -132,6 +135,37 @@ describe("OrganRuntimeNode body and wind", () => {
     expect(rt.bodyShelf.gain.value).toBeCloseTo(2);
     // Release 6: wind gain includes the open-pipe demand factor (0.55 idle).
     expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06 * 0.55);
+  });
+});
+
+describe("OrganRuntimeNode pipe speech and forte (release 10)", () => {
+  it("speech scoop and settling time shrink as pipes get smaller", () => {
+    expect(speechScoopCents(55)).toBeGreaterThan(speechScoopCents(880));
+    expect(speechScoopCents(880)).toBeCloseTo(2 + 16 * (130 / 880), 3);
+    expect(speechTauS(55)).toBeGreaterThan(speechTauS(880));
+    expect(speechTauS(2000)).toBeCloseTo(0.05 + 0.28 * (130 / 2000), 3);
+  });
+
+  it("forteCurve is a normalized odd saturator, harder with velocity", () => {
+    const soft = forteCurve(0);
+    const hard = forteCurve(1);
+    expect(soft).toHaveLength(256);
+    expect(Math.max(...hard)).toBeCloseTo(1);
+    expect(Math.min(...hard)).toBeCloseTo(-1);
+    // At x=0.25 (index ~32 from centre) the hard curve bends further.
+    const mid = 128 + 32;
+    expect(Math.abs(hard[mid] ?? 0)).toBeGreaterThan(Math.abs(soft[mid] ?? 0));
+  });
+
+  it("builds a per-voice waveshaper on the upper band", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.shapers.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
+    expect(eng.fakeCtx.shapers.length).toBe(before + 1);
+    expect(eng.fakeCtx.shapers[before]?.curve).toHaveLength(256);
   });
 });
 

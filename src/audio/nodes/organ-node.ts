@@ -70,6 +70,18 @@ export const REGISTRATION_RANKS: Record<string, readonly RankSpec[]> = {
 /** Hard cap on simultaneously sounding voices per organ node. */
 export const MAX_VOICES = 36;
 
+/**
+ * Oscillator budget per organ node (release 12 budget audit): a tutti
+ * voice costs ~20 oscillators; without a budget, 36 voices plus long
+ * release tails exceed a realtime quantum on modest hardware and the
+ * result is dropouts — clicks. Notes beyond the budget are refused
+ * (like the voice cap), never cut mid-flight.
+ */
+export const MAX_OSCILLATORS = 512;
+
+/** Celeste copies per voice go to the strongest partials only. */
+export const MAX_CELESTE_COPIES = 6;
+
 const TREMOLO_RATE_HZ = 4.6;
 /**
  * Voice amplitude at velocity 1. Tuned so a single diapason voice peaks
@@ -156,6 +168,17 @@ export function speechTauS(f0: number): number {
   return 0.05 + 0.28 * Math.min(1, 130 / Math.max(20, f0));
 }
 
+/**
+ * Frequency-dependent release: upper partials die faster than the
+ * fundamental (a real pipe's high modes radiate away first; the 16′
+ * lingers). Tau per partial from the release param; the slowest
+ * partial also sets when oscillators may stop (see stopAt below).
+ */
+export function releaseTauS(release: number, ratio: number): number {
+  const base = Math.max(0.1, release) / 4;
+  return Math.max(0.03, base / (1 + 0.55 * Math.log2(Math.max(0.25, ratio))));
+}
+
 /** Saturation drive of the forte nonlinearity, by velocity. */
 export function forteDrive(vel: number): number {
   return 1 + Math.min(1, Math.max(0, vel)) * 2.2;
@@ -227,6 +250,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   roomGain: GainNode;
   reflDelays: DelayNode[] = [];
   active = 0;
+  oscLoad = 0;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -403,11 +427,30 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         ? buildPartialsWithRanks(levels, tilt, ranks, f0)
         : buildPartials(levels, tilt);
     if (partials.length === 0) return;
+    // Celeste copies go to the strongest partials only (budget audit).
+    const copySet = new Set(
+      partials
+        .map((pt, i) => ({ g: pt.gain, i }))
+        .filter((x) => x.g >= CHORUS_MIN_GAIN)
+        .sort((a, b) => b.g - a.g)
+        .slice(0, Math.floor(MAX_CELESTE_COPIES / 2))
+        .map((x) => x.i),
+    );
+    // Refuse the note if it would exceed the oscillator budget — before
+    // creating any voice nodes. At least 4 voices always play.
+    const estCopies = num(p, "chorus") * 0.4 > 0.01 ? copySet.size * 2 : 0;
+    const estOsc = partials.length + estCopies + 2;
+    if (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS) return;
     const atk = velocityAttack(Math.max(0.02, num(p, "attack")), ev.vel);
     const rel = Math.max(0.1, num(p, "release"));
     const amp = VOICE_AMP * ev.vel;
     const end = t + Math.max(ev.dur, atk + 0.1);
-    const stopAt = end + rel * 1.6 + 0.2;
+    // Oscillators stop only after the slowest partial (the lowest one)
+    // has decayed ~5.5 tau — stopping earlier would cut the tail and
+    // click. Frequency-dependent release (releaseTauS) makes that
+    // longest for the 16′ partial.
+    const minRatio = Math.min(...partials.map((pt) => pt.ratio));
+    const stopAt = end + releaseTauS(rel, minRatio) * 5.5 + 0.1;
 
     // Celeste: fixed-detune copies of each strong partial, one flat copy
     // panned left and one sharp copy panned right. The detune magnitude
@@ -495,7 +538,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       fastDepthHigh,
     ];
     const oscillators: OscillatorNode[] = [slowLfo, fastLfo];
-    for (const partial of partials) {
+    for (let pi = 0; pi < partials.length; pi++) {
+      const partial = partials[pi] as (typeof partials)[number];
       const pg = c.createGain();
       // Upper partials bloom a touch later than the fundamental.
       const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
@@ -503,7 +547,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       pg.gain.setValueAtTime(0, t);
       pg.gain.linearRampToValueAtTime(peak, t + atkI);
       pg.gain.setValueAtTime(peak, end);
-      pg.gain.setTargetAtTime(0, end, rel / 4);
+      pg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
       pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
       voiceNodes.push(pg);
 
@@ -526,13 +570,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       osc.stop(stopAt);
       oscillators.push(osc);
 
-      if (copyGain > 0.01 && partial.gain >= CHORUS_MIN_GAIN) {
+      if (copyGain > 0.01 && copySet.has(pi)) {
         for (const side of [-1, 1] as const) {
           const cg = c.createGain();
           cg.gain.setValueAtTime(0, t);
           cg.gain.linearRampToValueAtTime(peak * copyGain, t + atkI);
           cg.gain.setValueAtTime(peak * copyGain, end);
-          cg.gain.setTargetAtTime(0, end, rel / 4);
+          cg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
           const pan = c.createStereoPanner();
           pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));
           cg.connect(pan).connect(this.bus);
@@ -551,6 +595,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     }
 
     this.active++;
+    this.oscLoad += oscillators.length;
     this.updateWind();
     let remaining = oscillators.length;
     for (const osc of oscillators) {
@@ -558,6 +603,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         remaining--;
         if (remaining === 0) {
           this.active--;
+          this.oscLoad -= oscillators.length;
           this.updateWind();
           for (const n of voiceNodes) n.disconnect();
         }
@@ -593,7 +639,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       src.connect(bp).connect(cg).connect(this.bus);
       src.connect(bp2).connect(cg2).connect(this.bus);
       src.start(t, this.eng.rng() * 0.5);
-      src.stop(t + Math.max(0.7, speechTauS(f0Hz) * 6));
+      src.stop(t + Math.max(0.9, speechTauS(f0Hz) * 8));
       src.onended = () => {
         cg.disconnect();
         cg2.disconnect();

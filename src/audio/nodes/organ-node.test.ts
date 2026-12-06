@@ -5,11 +5,14 @@ import {
   airDamping,
   compassTilt,
   forteCurve,
+  MAX_CELESTE_COPIES,
+  MAX_OSCILLATORS,
   MAX_VOICES,
   OrganRuntimeNode,
   pipeJitterCents,
   REGISTRATION_RANKS,
   REGISTRATIONS,
+  releaseTauS,
   speechScoopCents,
   speechTauS,
   velocityAttack,
@@ -135,6 +138,64 @@ describe("OrganRuntimeNode body and wind", () => {
     expect(rt.bodyShelf.gain.value).toBeCloseTo(2);
     // Release 6: wind gain includes the open-pipe demand factor (0.55 idle).
     expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06 * 0.55);
+  });
+});
+
+describe("OrganRuntimeNode frequency-dependent release (release 12)", () => {
+  it("releaseTauS: upper partials die faster, the 16′ lingers", () => {
+    expect(releaseTauS(4, 1)).toBeCloseTo(1);
+    expect(releaseTauS(4, 8)).toBeCloseTo(1 / 2.65);
+    expect(releaseTauS(4, 0.5)).toBeCloseTo(1 / 0.45);
+    expect(releaseTauS(4, 8)).toBeLessThan(releaseTauS(4, 1));
+    expect(releaseTauS(0.01, 1)).toBeGreaterThanOrEqual(0.03);
+  });
+
+  it("oscillators stop only after the slowest partial has decayed", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = {
+      ...node.params,
+      reg: "diapason",
+      chorus: 0,
+      attack: 0.05,
+      release: 4,
+    };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 0.5, vel: 1 }, 0);
+    const stops = eng.fakeCtx.oscillators
+      .slice(before)
+      .flatMap((o) => o.stopCalls)
+      .filter((v): v is number => typeof v === "number");
+    // end = 0.6; slowest tau (ratio ½) = (4/4)/0.45 ≈ 2.22 → stop ≈ 0.6+12.2+0.1
+    expect(Math.min(...stops)).toBeGreaterThan(12);
+  });
+
+  it("caps celeste copies at MAX_CELESTE_COPIES per voice", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "tutti", chorus: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 57, dur: 2, vel: 1 }, 0);
+    const copies = eng.fakeCtx.oscillators
+      .slice(before)
+      .filter((o) => Math.abs(o.detune.value) > 5);
+    expect(copies.length).toBeLessThanOrEqual(MAX_CELESTE_COPIES);
+    expect(copies.length).toBeGreaterThan(0);
+  });
+
+  it("refuses notes beyond the oscillator budget, never below 4 voices", () => {
+    const eng = makeStubEngine();
+    const rt = new OrganRuntimeNode(eng, createNode("organ", 0, 0, "o"));
+    rt.active = 10;
+    rt.oscLoad = MAX_OSCILLATORS;
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 60, dur: 1, vel: 1 }, 0);
+    expect(eng.fakeCtx.oscillators.length).toBe(before);
+    rt.active = 2;
+    rt.receive({ midi: 60, dur: 1, vel: 1 }, 0);
+    expect(eng.fakeCtx.oscillators.length).toBeGreaterThan(before);
   });
 });
 

@@ -30,11 +30,28 @@ const MIXTURE_RANKS: readonly RankSpec[] = [
   { ratio: 8, level: 0.3, harmonics: [1, 0.25], breakAboveHz: 5200 },
 ];
 
-/** Reed rank: long, slowly decaying harmonic series at 8′. */
+/** Reed rank: long, slowly decaying harmonic series at 8′, stretched. */
 const REED_RANK: RankSpec = {
   ratio: 1,
   level: 0.5,
   harmonics: [1, 0.72, 0.55, 0.48, 0.4, 0.34, 0.28, 0.22],
+  stretch: 0.00035,
+};
+
+/**
+ * Per-voice body formant (Hz) by registration family: a fixed resonance
+ * the pitch plays through, like a case and pipe-body colour that does
+ * not track the note. Jittered ±5 % per voice (no two pipes alike).
+ */
+const FORMANT_HZ: Record<string, number> = {
+  principal: 750,
+  diapason: 680,
+  bourdon: 500,
+  flute: 950,
+  reed: 1250,
+  plenum: 800,
+  mixture: 900,
+  tutti: 1100,
 };
 
 /** Pedal rank: 32′ + 16′ weight, only for low notes (see PEDAL_MAX_MIDI). */
@@ -412,7 +429,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       Math.max(-0.5, Math.min(0.5, ((ev.midi - 60) / 24) * 0.5)) * width;
     const voicePan = c.createStereoPanner();
     voicePan.pan.value = voicePanValue;
-    voicePan.connect(this.bus);
+    // Per-voice body formant: fixed-Hz resonance (registration family,
+    // jittered per pipe) that the pitch plays through.
+    const formant = c.createBiquadFilter();
+    formant.type = "peaking";
+    formant.frequency.value =
+      (FORMANT_HZ[p.reg as string] ?? 700) * (0.95 + this.eng.rng() * 0.1);
+    formant.Q.value = 1.1;
+    formant.gain.value = num(p, "body") * 5;
+    voicePan.connect(formant);
+    formant.connect(this.bus);
 
     // Living pipe speech: two wobble LFOs (slow bellows sway, faster
     // turbulence) breathe on the partial bands — upper partials wobble
@@ -458,6 +484,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
 
     const voiceNodes: AudioNode[] = [
       voicePan,
+      formant,
       bandLow,
       bandHigh,
       shaperIn,

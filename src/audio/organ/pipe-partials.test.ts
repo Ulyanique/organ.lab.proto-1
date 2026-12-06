@@ -133,6 +133,15 @@ describe("ranks (release 3)", () => {
     expect(effectiveRankRatio(reed, 3520)).toBe(1);
   });
 
+  it("stretch pushes upper partials progressively sharp (reed inharmonicity)", () => {
+    const stretched = rankPartials({ ...reed, stretch: 0.001 }, 440);
+    expect(stretched[0]?.ratio).toBeCloseTo(Math.sqrt(1.001), 6);
+    expect(stretched[1]?.ratio).toBeCloseTo(2 * Math.sqrt(1.004), 6);
+    expect(stretched[2]?.ratio).toBeCloseTo(3 * Math.sqrt(1.009), 6);
+    // Without stretch the series is exactly harmonic (unchanged behaviour).
+    expect(rankPartials(reed, 440).map((p) => p.ratio)).toEqual([1, 2, 3]);
+  });
+
   it("buildPartialsWithRanks sums rank partials into drawbar partials and normalizes", () => {
     const partials = buildPartialsWithRanks([0, 8, 0, 0, 0, 0, 0, 0], 0, [reed], 440);
     const byRatio = new Map(partials.map((p) => [p.ratio, p.gain]));

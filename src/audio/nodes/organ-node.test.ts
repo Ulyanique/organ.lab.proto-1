@@ -138,6 +138,29 @@ describe("OrganRuntimeNode body and wind", () => {
   });
 });
 
+describe("OrganRuntimeNode formant and reed stretch (release 11)", () => {
+  it("reed rank carries the stretch coefficient", () => {
+    expect(REGISTRATION_RANKS.reed?.[0]?.stretch).toBeCloseTo(0.00035);
+    expect(REGISTRATION_RANKS.plenum?.[0]?.stretch).toBeUndefined();
+  });
+
+  it("adds a per-voice peaking formant near the registration's resonance", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, body: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.filters.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
+    const added = eng.fakeCtx.filters.slice(before);
+    const formant = added.find((f) => f.type === "peaking" && f.Q.value === 1.1);
+    expect(formant).toBeDefined();
+    // diapason formant 680 Hz ±5 % pipe jitter.
+    expect(formant?.frequency.value).toBeGreaterThan(640);
+    expect(formant?.frequency.value).toBeLessThan(720);
+    expect(formant?.gain.value).toBeCloseTo(5);
+  });
+});
+
 describe("OrganRuntimeNode pipe speech and forte (release 10)", () => {
   it("speech scoop and settling time shrink as pipes get smaller", () => {
     expect(speechScoopCents(55)).toBeGreaterThan(speechScoopCents(880));
@@ -318,8 +341,12 @@ describe("OrganRuntimeNode ranks and pedal (release 3)", () => {
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
     const freqs = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
-    expect(freqs).toContain(440 * 6);
-    expect(freqs).toContain(440 * 7);
+    // 6th/7th reed partials exist and sit sharp of exact harmonics
+    // (release 11 stretch: n·sqrt(1+B·n²), B=0.00035).
+    const stretched = (n: number) => 440 * n * Math.sqrt(1 + 0.00035 * n * n);
+    expect(freqs.some((f) => Math.abs(f - stretched(6)) < 1)).toBe(true);
+    expect(freqs.some((f) => Math.abs(f - stretched(7)) < 1)).toBe(true);
+    expect(freqs).not.toContain(440 * 6);
   });
 
   it("mixture rank breaks down an octave for high notes", () => {

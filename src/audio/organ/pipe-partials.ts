@@ -104,6 +104,11 @@ export interface RankSpec {
   harmonics: readonly number[];
   /** Break: halve the ratio until `f0 × ratio` is at or below this (Hz). */
   breakAboveHz?: number;
+  /**
+   * Inharmonicity coefficient B: partial n sits at n·sqrt(1+B·n²).
+   * Reed tongues are not perfectly harmonic; flue ranks leave this 0.
+   */
+  stretch?: number;
 }
 
 /** Rank fundamental ratio after applying the mixture break for `f0`. */
@@ -118,11 +123,15 @@ export function effectiveRankRatio(rank: RankSpec, f0: number): number {
 /** Partials of one rank at fundamental `f0` (unnormalized, summed). */
 export function rankPartials(rank: RankSpec, f0: number): Partial[] {
   const base = effectiveRankRatio(rank, f0);
+  const stretch = rank.stretch ?? 0;
   return sumPartials(
-    rank.harmonics.map((gain, i) => ({
-      ratio: base * (i + 1),
-      gain: rank.level * gain,
-    })),
+    rank.harmonics.map((gain, i) => {
+      const n = i + 1;
+      return {
+        ratio: base * n * Math.sqrt(1 + stretch * n * n),
+        gain: rank.level * gain,
+      };
+    }),
   );
 }
 

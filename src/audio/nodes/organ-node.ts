@@ -97,6 +97,34 @@ export function velocityAttack(attack: number, vel: number): number {
   const v = Math.min(1, Math.max(0, vel));
   return Math.max(0.02, attack * (1.3 - 0.6 * v));
 }
+
+/**
+ * Compass scaling: real ranks change timbre across the keyboard — upper
+ * partials weaken toward the top. Applied as extra spectral tilt above
+ * MIDI 72 so high notes stop being stacks of pure sines.
+ */
+export function compassTilt(midi: number): number {
+  return -0.35 * Math.min(1.5, Math.max(0, (midi - 72) / 24)) + 0;
+}
+
+/**
+ * Air and radiation damping: partials far above ~11 kHz radiate poorly
+ * from a flue pipe and read as electronic glare. Gentle 1/(1+(f/k)²).
+ */
+export function airDamping(freqHz: number): number {
+  return 1 / (1 + Math.pow(freqHz / 11000, 2));
+}
+
+/**
+ * Per-pipe tuning jitter (cents) for one partial of one voice: every
+ * pipe is tuned by hand, so partials are never perfectly harmonic and
+ * no two notes — even of the same pitch — are identical. Grows with
+ * ratio (shorter pipes drift relatively more), capped at ±6 cents.
+ */
+export function pipeJitterCents(ratio: number, randomUnit: number): number {
+  const spread = Math.min(6, 1.5 + ratio * 0.35);
+  return (randomUnit * 2 - 1) * spread;
+}
 /** Speaker rotation (Leslie): rotation rate, mean horn delay, depth (s). */
 const ROTOR_RATE_HZ = 6.4;
 const ROTOR_DELAY_S = 0.017;
@@ -318,7 +346,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (pedal > 0.01 && ev.midi <= PEDAL_MAX_MIDI) {
       ranks.push({ ...PEDAL_RANK, level: pedal });
     }
-    const tilt = num(p, "tilt") + velocityTilt(ev.vel);
+    const tilt = num(p, "tilt") + velocityTilt(ev.vel) + compassTilt(ev.midi);
     const partials =
       ranks.length > 0
         ? buildPartialsWithRanks(levels, tilt, ranks, f0)
@@ -352,28 +380,66 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     voicePan.pan.value = voicePanValue;
     voicePan.connect(this.bus);
 
-    const voiceNodes: AudioNode[] = [voicePan];
-    const oscillators: OscillatorNode[] = [];
+    // Living pipe speech: two wobble LFOs (slow bellows sway, faster
+    // turbulence) breathe on the partial bands — upper partials wobble
+    // more than the fundamental, nothing is perfectly steady-state.
+    const bandLow = c.createGain();
+    bandLow.connect(voicePan);
+    const bandHigh = c.createGain();
+    bandHigh.gain.value = 0.97;
+    bandHigh.connect(voicePan);
+    const slowLfo = c.createOscillator();
+    slowLfo.frequency.value = 0.09 + this.eng.rng() * 0.12;
+    const slowDepthLow = c.createGain();
+    slowDepthLow.gain.value = 0.015;
+    const slowDepthHigh = c.createGain();
+    slowDepthHigh.gain.value = 0.035;
+    const fastLfo = c.createOscillator();
+    fastLfo.frequency.value = 3.8 + this.eng.rng() * 2.7;
+    const fastDepthHigh = c.createGain();
+    fastDepthHigh.gain.value = 0.025;
+    slowLfo.connect(slowDepthLow).connect(bandLow.gain);
+    slowLfo.connect(slowDepthHigh).connect(bandHigh.gain);
+    fastLfo.connect(fastDepthHigh).connect(bandHigh.gain);
+    slowLfo.start(t);
+    slowLfo.stop(stopAt);
+    fastLfo.start(t);
+    fastLfo.stop(stopAt);
+
+    const voiceNodes: AudioNode[] = [
+      voicePan,
+      bandLow,
+      bandHigh,
+      slowDepthLow,
+      slowDepthHigh,
+      fastDepthHigh,
+    ];
+    const oscillators: OscillatorNode[] = [slowLfo, fastLfo];
     for (const partial of partials) {
       const pg = c.createGain();
       // Upper partials bloom a touch later than the fundamental.
       const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
-      const peak = amp * partial.gain;
+      const peak = amp * partial.gain * airDamping(f0 * partial.ratio);
       pg.gain.setValueAtTime(0, t);
       pg.gain.linearRampToValueAtTime(peak, t + atkI);
       pg.gain.setValueAtTime(peak, end);
       pg.gain.setTargetAtTime(0, end, rel / 4);
-      pg.connect(voicePan);
+      pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
       voiceNodes.push(pg);
 
+      // Per-pipe jitter and a sub-ms start offset: partials are never
+      // perfectly harmonic nor phase-aligned, and repeats differ.
+      const jitter = pipeJitterCents(partial.ratio, this.eng.rng());
+      const startAt = t + this.eng.rng() * 0.0025;
       const osc = c.createOscillator();
       osc.frequency.value = f0 * partial.ratio;
+      osc.detune.value = jitter;
       if (sag > 0.5) {
-        osc.detune.setValueAtTime(-sag, t);
-        osc.detune.setTargetAtTime(0, t, 0.35);
+        osc.detune.setValueAtTime(jitter - sag, t);
+        osc.detune.setTargetAtTime(jitter, t, 0.35);
       }
       osc.connect(pg);
-      osc.start(t);
+      osc.start(startAt);
       osc.stop(stopAt);
       oscillators.push(osc);
 
@@ -390,13 +456,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           voiceNodes.push(cg, pan);
           const copy = c.createOscillator();
           copy.frequency.value = f0 * partial.ratio;
-          copy.detune.value = side * copyDetune;
+          copy.detune.value = side * copyDetune + jitter;
           if (sag > 0.5) {
-            copy.detune.setValueAtTime(side * copyDetune - sag, t);
-            copy.detune.setTargetAtTime(side * copyDetune, t, 0.35);
+            copy.detune.setValueAtTime(side * copyDetune + jitter - sag, t);
+            copy.detune.setTargetAtTime(side * copyDetune + jitter, t, 0.35);
           }
           copy.connect(cg);
-          copy.start(t);
+          copy.start(startAt);
           copy.stop(stopAt);
           oscillators.push(copy);
         }

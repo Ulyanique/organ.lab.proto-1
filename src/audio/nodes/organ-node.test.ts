@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
 import { makeStubEngine } from "../../../tests/helpers/fake-audio";
 import {
+  airDamping,
+  compassTilt,
   MAX_VOICES,
   OrganRuntimeNode,
+  pipeJitterCents,
   REGISTRATION_RANKS,
   REGISTRATIONS,
   velocityAttack,
@@ -32,8 +35,12 @@ describe("OrganRuntimeNode.receive", () => {
     const rt = new OrganRuntimeNode(eng, node);
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
-    // diapason = [6,8,2,5,0,2,0,0] → 5 non-zero drawbars.
-    expect(eng.fakeCtx.oscillators.length).toBe(before + 5);
+    // diapason = [6,8,2,5,0,2,0,0] → 5 non-zero drawbars. Wobble LFOs
+    // (release 9) run below 20 Hz; partial oscillators are counted apart.
+    const partialOscs = eng.fakeCtx.oscillators
+      .slice(before)
+      .filter((o) => o.frequency.value >= 20);
+    expect(partialOscs.length).toBe(5);
     expect(rt.active).toBe(1);
     expect(eng.notifies).toContainEqual(expect.objectContaining({ msg: "ГОЛОСОВ 1" }));
   });
@@ -47,8 +54,12 @@ describe("OrganRuntimeNode.receive", () => {
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
     const oscs = eng.fakeCtx.oscillators.slice(before);
     // principal = [0,8,0,6,0,4,0,2] → ratios [1, 2, 4, 8], plus its
-    // mixture rank (release 3) adds ratio 12 → 5280 Hz.
-    const freqs = oscs.map((o) => o.frequency.value).sort((a, b) => a - b);
+    // mixture rank (release 3) adds ratio 12 → 5280 Hz. Wobble LFOs (<20 Hz)
+    // are filtered out.
+    const freqs = oscs
+      .map((o) => o.frequency.value)
+      .filter((f) => f >= 20)
+      .sort((a, b) => a - b);
     expect(freqs).toEqual([440, 880, 1760, 3520, 5280]);
   });
 
@@ -61,14 +72,12 @@ describe("OrganRuntimeNode.receive", () => {
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
     const oscs = eng.fakeCtx.oscillators.slice(before);
     expect(oscs.length).toBeGreaterThan(5); // 5 mains + copies
-    const detuned = oscs.filter((o) => o.detune.value !== 0);
-    expect(detuned.length).toBeGreaterThan(0);
-    // Copies come in ± pairs of one fixed magnitude, so beating is
-    // coherent and symmetric (stereo celeste, release 2).
-    const magnitudes = new Set(detuned.map((o) => Math.abs(o.detune.value)));
-    expect(magnitudes.size).toBe(1);
-    const signs = new Set(detuned.map((o) => Math.sign(o.detune.value)));
-    expect(signs).toEqual(new Set([-1, 1]));
+    // Celeste copies carry the ±copyDetune (5.5 cents here) on top of the
+    // small per-pipe jitter (release 9, ≤ ~3 cents for these ratios):
+    // at least one copy sits clearly sharp and one clearly flat.
+    const detunes = oscs.map((o) => o.detune.value);
+    expect(Math.max(...detunes)).toBeGreaterThan(4);
+    expect(Math.min(...detunes)).toBeLessThan(-4);
   });
 
   it("releases the voice when all its oscillators end", () => {
@@ -123,6 +132,48 @@ describe("OrganRuntimeNode body and wind", () => {
     expect(rt.bodyShelf.gain.value).toBeCloseTo(2);
     // Release 6: wind gain includes the open-pipe demand factor (0.55 idle).
     expect(rt.windGain?.gain.value).toBeCloseTo(0.2 * 0.06 * 0.55);
+  });
+});
+
+describe("OrganRuntimeNode living pipe (release 9)", () => {
+  it("compassTilt darkens only the top of the compass", () => {
+    expect(compassTilt(60)).toBe(0);
+    expect(compassTilt(72)).toBe(0);
+    expect(compassTilt(96)).toBeCloseTo(-0.35);
+    expect(compassTilt(120)).toBeCloseTo(-0.35 * 1.5);
+  });
+
+  it("airDamping leaves the midrange and tames the ultrasonic top", () => {
+    expect(airDamping(1000)).toBeGreaterThan(0.99);
+    expect(airDamping(11000)).toBeCloseTo(0.5);
+    expect(airDamping(14080)).toBeLessThan(0.4);
+  });
+
+  it("pipeJitterCents is bounded and grows with ratio", () => {
+    expect(Math.abs(pipeJitterCents(1, 0))).toBeLessThanOrEqual(1.85);
+    expect(Math.abs(pipeJitterCents(8, 1))).toBeLessThanOrEqual(4.3 + 0.001);
+    expect(pipeJitterCents(2, 0.5)).toBe(0);
+  });
+
+  it("two notes of the same pitch are tuned differently (no identical repeats)", () => {
+    const eng = makeStubEngine(17);
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    let before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
+    const first = eng.fakeCtx.oscillators
+      .slice(before)
+      .filter((o) => o.frequency.value >= 20)
+      .map((o) => o.detune.value);
+    before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 0);
+    const second = eng.fakeCtx.oscillators
+      .slice(before)
+      .filter((o) => o.frequency.value >= 20)
+      .map((o) => o.detune.value);
+    expect(second).not.toEqual(first);
+    expect(first.every((d) => Math.abs(d) <= 6)).toBe(true);
   });
 });
 
@@ -265,7 +316,8 @@ describe("OrganRuntimeNode ranks and pedal (release 3)", () => {
     before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // high note: no pedal
     const high = eng.fakeCtx.oscillators.slice(before).map((o) => o.frequency.value);
-    expect(high.some((f) => f < 100)).toBe(false);
+    // No partial in the pedal band (wobble LFOs below 20 Hz don't count).
+    expect(high.some((f) => f >= 20 && f < 100)).toBe(false);
   });
 });
 

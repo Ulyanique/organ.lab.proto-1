@@ -15,8 +15,8 @@ export interface EngineOptions {
   createContext?: () => AudioContext;
 }
 
-const TICK_INTERVAL_MS = 200;
-const SCHEDULE_AHEAD_S = 1.8;
+const TICK_INTERVAL_MS = 150;
+const SCHEDULE_AHEAD_S = 2.4;
 const FADE_IN_S = 2.5;
 const FADE_OUT_TAU_S = 0.3;
 const TEARDOWN_DELAY_MS = 2200;
@@ -27,8 +27,10 @@ const TEARDOWN_DELAY_MS = 2200;
  * parameter/edge changes are diffed so dragging nodes is effectively free
  * (parameter signatures are cached by object identity in a `WeakMap`).
  *
- * Scheduling uses a 200 ms interval timer looking 1.8 s ahead — generative
- * nodes emit note events with future timestamps, the audio thread renders.
+ * Scheduling uses a 150 ms interval timer looking 2.4 s ahead (release 15:
+ * finer ticks and a deeper horizon, so a busy main thread delivers notes
+ * in smaller, on-time batches instead of late bursts) — generative nodes
+ * emit note events with future timestamps, the audio thread renders.
  */
 export class Engine implements EnginePort {
   ctx: AudioContext | null = null;

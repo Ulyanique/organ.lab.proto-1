@@ -68,29 +68,33 @@ export const REGISTRATION_RANKS: Record<string, readonly RankSpec[]> = {
 };
 
 /** Hard cap on simultaneously sounding voices per organ node. */
-export const MAX_VOICES = 36;
+export const MAX_VOICES = 30;
 
 /**
- * Oscillator budget per organ node (release 12 budget audit): a tutti
- * voice costs ~20 oscillators; without a budget, 36 voices plus long
- * release tails exceed a realtime quantum on modest hardware and the
- * result is dropouts — clicks. Notes beyond the budget are refused
- * (like the voice cap), never cut mid-flight.
+ * Oscillator budget per organ node (release 12 budget audit, tightened
+ * in release 15): a tutti voice costs ~22 oscillators; without a budget,
+ * dense passages plus long release tails exceed a realtime quantum on
+ * modest hardware and the result is dropouts — clicks. Overflowing
+ * voices are stolen with a fade (release 13), never cut mid-flight.
+ * The factory patch peaks far below this (~250 measured); the cap binds
+ * only extreme user patches, where it trades a little density for a
+ * click-free render thread.
  */
-export const MAX_OSCILLATORS = 512;
+export const MAX_OSCILLATORS = 384;
 
-/** Celeste copies per voice go to the strongest partials only. */
-export const MAX_CELESTE_COPIES = 4;
+/** Celeste copies per voice go to the strongest partial only. */
+export const MAX_CELESTE_COPIES = 2;
 
 /**
- * Release tail (release 14, click diet): a partial's exponential decay is
- * followed until ~4.2 of the slowest tau, then a short terminal fade
- * (0.3 s, tau 0.05) brings it the rest of the way to silence and the
- * oscillators stop. Waiting for 5.5 tau instead kept every voice's full
- * oscillator set rendering ~25 % longer at levels below −36 dB — pure
- * audio-thread cost, and cost overruns are clicks on modest hardware.
+ * Release tail (release 14, click diet; tightened in 15): a partial's
+ * exponential decay is followed until ~3.8 of the slowest tau, then a
+ * short terminal fade (0.3 s, tau 0.05) brings it the rest of the way to
+ * silence and the oscillators stop. Waiting for 5.5 tau instead kept
+ * every voice's full oscillator set rendering ~30 % longer at levels
+ * below −31 dB — pure audio-thread cost, and cost overruns are clicks
+ * on modest hardware.
  */
-export const RELEASE_TAIL_TAU = 4.2;
+export const RELEASE_TAIL_TAU = 3.8;
 export const TERMINAL_FADE_S = 0.3;
 /** Forte waveshaper exists only where it is audible (release 10 probe:
  * generated harmonics below vel 0.5 sit under −60 dB). */
@@ -512,7 +516,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       if (!this.stealOldest(c.currentTime)) return;
     }
     if (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS) return;
-    // Click hardening: the engine schedules 1.8 s ahead; if the main
+    // Click hardening: the engine schedules 2.4 s ahead; if the main
     // thread stalls, t lands in the past and envelopes would start at
     // peak instantly — a click. Never start a voice in the past.
     const start = Math.max(t, c.currentTime + 0.01);
@@ -521,7 +525,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const amp = VOICE_AMP * ev.vel;
     const end = start + Math.max(ev.dur, atk + 0.1);
     // Oscillators stop after the slowest partial (the lowest one) has
-    // decayed ~4.2 tau and a terminal fade has taken it to silence —
+    // decayed ~3.8 tau and a terminal fade has taken it to silence —
     // stopping earlier would cut the tail and click; waiting longer
     // renders inaudible oscillators (release 14). Frequency-dependent
     // release (releaseTauS) makes that longest for the 16′ partial.
@@ -621,11 +625,21 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // Upper partials bloom a touch later than the fundamental.
       const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
       const peak = amp * partial.gain * airDamping(f0 * partial.ratio);
+      // The hold may not truncate the attack ramp: with a slow attack
+      // and a short note, `end` lands before the ramp finishes, and a
+      // setValueAtTime(peak) there would jump the gain mid-ramp — a
+      // click (release 15). The pipe finishes speaking, then releases;
+      // in the pathological corner the ramp itself is clipped to the
+      // fade so no event ever jumps.
+      const atkEnd = start + atkI;
+      const holdAt = Math.min(Math.max(end, atkEnd), fadeStart);
+      const rampEnd = Math.min(atkEnd, holdAt);
+      const rampPeak = peak * Math.min(1, (rampEnd - start) / atkI);
       pg.gain.setValueAtTime(0, start);
-      pg.gain.linearRampToValueAtTime(peak, start + atkI);
-      pg.gain.setValueAtTime(peak, end);
-      pg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
-      // Terminal fade: from −36 dB-ish to silence before the stop.
+      pg.gain.linearRampToValueAtTime(rampPeak, rampEnd);
+      pg.gain.setValueAtTime(rampPeak, holdAt);
+      pg.gain.setTargetAtTime(0, holdAt, releaseTauS(rel, partial.ratio));
+      // Terminal fade: from −31 dB-ish to silence before the stop.
       pg.gain.setTargetAtTime(0, fadeStart, 0.05);
       pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
       voiceNodes.push(pg);
@@ -652,10 +666,12 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       if (copyGain > 0.01 && copySet.has(pi)) {
         for (const side of [-1, 1] as const) {
           const cg = c.createGain();
+          const copyPeak = peak * copyGain;
+          const copyRampPeak = copyPeak * Math.min(1, (rampEnd - start) / atkI);
           cg.gain.setValueAtTime(0, start);
-          cg.gain.linearRampToValueAtTime(peak * copyGain, start + atkI);
-          cg.gain.setValueAtTime(peak * copyGain, end);
-          cg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
+          cg.gain.linearRampToValueAtTime(copyRampPeak, rampEnd);
+          cg.gain.setValueAtTime(copyRampPeak, holdAt);
+          cg.gain.setTargetAtTime(0, holdAt, releaseTauS(rel, partial.ratio));
           cg.gain.setTargetAtTime(0, fadeStart, 0.05);
           const pan = c.createStereoPanner();
           pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));

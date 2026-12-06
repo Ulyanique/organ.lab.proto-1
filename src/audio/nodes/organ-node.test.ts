@@ -167,10 +167,10 @@ describe("OrganRuntimeNode frequency-dependent release (release 12)", () => {
       .slice(before)
       .flatMap((o) => o.stopCalls)
       .filter((v): v is number => typeof v === "number");
-    // Release 14 tail: end ≈ 0.51; slowest tau (ratio ½) = (4/4)/0.45 ≈ 2.22
-    // → fade starts ≈ 0.51 + 4.2·2.22 ≈ 9.84, oscillators stop 0.3 s later.
-    expect(Math.min(...stops)).toBeGreaterThan(9.5);
-    expect(Math.min(...stops)).toBeLessThan(11);
+    // Release 14/15 tail: end ≈ 0.51; slowest tau (ratio ½) = (4/4)/0.45
+    // ≈ 2.22 → fade starts ≈ 0.51 + 3.8·2.22 ≈ 8.95, stop 0.3 s later.
+    expect(Math.min(...stops)).toBeGreaterThan(8.5);
+    expect(Math.min(...stops)).toBeLessThan(10.5);
   });
 
   it("caps celeste copies at MAX_CELESTE_COPIES per voice", () => {
@@ -276,7 +276,7 @@ describe("OrganRuntimeNode audio-thread diet (release 14)", () => {
       .flatMap((o) => o.stopCalls)
       .filter((v): v is number => typeof v === "number");
     // end ≈ 0.51; slowest tau is the 32′ (ratio ¼): (4/4)/0.35 ≈ 2.86
-    // → stop ≈ 0.51 + 4.2·2.86 + 0.3 ≈ 12.8 (was ≈ 0.9 before the fix).
+    // → stop ≈ 0.51 + 3.8·2.86 + 0.3 ≈ 11.7 (was ≈ 0.9 before the fix).
     expect(Math.min(...stops)).toBeGreaterThan(11);
   });
 
@@ -303,9 +303,9 @@ describe("OrganRuntimeNode audio-thread diet (release 14)", () => {
     expect(fade?.method).toBe("setTargetAtTime");
     expect(fade?.value).toBe(0);
     expect(fade?.tau).toBeCloseTo(0.05);
-    // end ≈ 0.51, slowest tau (ratio ½) ≈ 2.22 → fade at ≈ 0.51 + 4.2·2.22.
-    expect(fade?.time).toBeGreaterThan(9);
-    expect(fade?.time).toBeLessThan(11);
+    // end ≈ 0.51, slowest tau (ratio ½) ≈ 2.22 → fade at ≈ 0.51 + 3.8·2.22.
+    expect(fade?.time).toBeGreaterThan(8);
+    expect(fade?.time).toBeLessThan(10.5);
   });
 
   it("shares one slow bellows LFO across voices and detaches taps on cleanup", () => {
@@ -325,6 +325,36 @@ describe("OrganRuntimeNode audio-thread diet (release 14)", () => {
     // Both depth taps were explicitly detached from the shared LFO.
     const bellowsFake = rt.bellows as unknown as { disconnectCalls: unknown[] };
     expect(bellowsFake.disconnectCalls).toHaveLength(2);
+  });
+
+  it("a slow attack outlives a short note without a gain jump (release 15)", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = {
+      ...node.params,
+      reg: "diapason",
+      chorus: 0,
+      chiff: 0,
+      attack: 2,
+      release: 4,
+    };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.gains.length;
+    rt.receive({ midi: 69, dur: 0.3, vel: 1 }, 0);
+    // Partial gains carry 5 automation events; in every one the hold
+    // must sit at or after the attack ramp's end, at the ramp's value —
+    // an earlier hold at full peak would jump the gain mid-ramp (click).
+    const partials = eng.fakeCtx.gains
+      .slice(before)
+      .filter((g) => g.gain.events.length >= 5);
+    expect(partials.length).toBeGreaterThan(0);
+    for (const g of partials) {
+      const [, ramp, hold] = g.gain.events;
+      expect(ramp?.method).toBe("linearRampToValueAtTime");
+      expect(hold?.method).toBe("setValueAtTime");
+      expect(hold?.time).toBeGreaterThanOrEqual((ramp?.time ?? 0) - 1e-9);
+      expect(hold?.value).toBeCloseTo(ramp?.value ?? 0);
+    }
   });
 
   it("builds the forte waveshaper only at audible velocities", () => {

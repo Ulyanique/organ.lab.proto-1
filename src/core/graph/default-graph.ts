@@ -56,7 +56,10 @@ export function defaultGraph(): Graph {
       level: 0.5,
     }),
     mk("delay", "delay", W * 4, 230),
-    mk("reverb", "reverb", W * 5, 230),
+    // Decay 6 (not the 10 s default): the convolver is half the factory
+    // patch's render cost (release 15 attribution) — 6 s is still a
+    // cathedral, and the headroom is worth more than the extra tail.
+    mk("reverb", "reverb", W * 5, 230, { decay: 6 }),
     mk("out", "output", W * 6, 230),
   ];
   const e = (from: string, to: string): GEdge => ({ id: edgeId(from, to), from, to });

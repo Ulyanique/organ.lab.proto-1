@@ -1,8 +1,11 @@
 import {
   generateMotif,
   mutateMotif,
+  mutateRhythmCell,
   nearestChordTone,
   pickMelodyPosition,
+  pickRhythmCell,
+  rhythmAccent,
 } from "../../core/music/melody";
 import { noteName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
@@ -21,6 +24,8 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
   motifIdx = 0;
   motifAnchor = 4;
   lastPhrasePos = -1;
+  rhythmCell: number[] = [];
+  rhythmIdx = 0;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -51,6 +56,13 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
     }
     this.motifAnchor = nearestChordTone(this.pos, chordDegree);
     this.motifIdx = 0;
+    // The rhythmic figure develops with the phrase: fresh or mutated.
+    if (this.rhythmCell.length === 0 || this.eng.rng() < 0.45) {
+      this.rhythmCell = pickRhythmCell(this.eng.rng);
+    } else {
+      this.rhythmCell = mutateRhythmCell(this.rhythmCell, this.eng.rng);
+    }
+    this.rhythmIdx = 0;
   }
 
   /** Next position: follow the motif with probability = `motif` param. */
@@ -86,23 +98,51 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
         this.refreshMotif(sc.chordDeg);
       }
       this.lastPhrasePos = sc.phrasePos;
+      // Rhythmic cell slot for this note: regenerate when exhausted.
+      if (this.rhythmCell.length === 0) this.rhythmCell = pickRhythmCell(this.eng.rng);
+      if (this.rhythmIdx >= this.rhythmCell.length) {
+        this.rhythmCell =
+          this.eng.rng() < 0.5
+            ? mutateRhythmCell(this.rhythmCell, this.eng.rng)
+            : pickRhythmCell(this.eng.rng);
+        this.rhythmIdx = 0;
+      }
+      const slot = this.rhythmIdx;
+      const rhythmAmt = num(p, "rhythm");
       if (this.eng.rng() >= num(p, "rest")) {
         if (this.motifSteps.length === 0) this.refreshMotif(sc.chordDeg);
         const pos = this.pickWithMotif(sc.chordDeg);
         const midi = sc.midi(pos + 7 * num(p, "octave"));
+        // Downbeat accent, deepened by rhythm amount and the shared arc.
+        const accent = 1 + (rhythmAccent(slot) - 1) * rhythmAmt * sc.intensity;
         this.eng.emit(
           this.node.id,
           {
             midi,
             dur: pace * num(p, "hold") * rnd(this.eng.rng, 0.8, 1.4),
             vel:
-              num(p, "level") * rnd(this.eng.rng, 0.7, 1.2) * (0.6 + 0.6 * sc.intensity),
+              num(p, "level") *
+              rnd(this.eng.rng, 0.7, 1.2) *
+              (0.6 + 0.6 * sc.intensity) *
+              accent,
           },
           t,
         );
         this.eng.notify(this.node.id, noteName(midi), t);
       }
-      let gap = pace * rnd(this.eng.rng, 0.55, 1.45) * (1.2 - 0.55 * sc.intensity);
+      const density = 1.2 - 0.55 * sc.intensity;
+      let gap: number;
+      if (rhythmAmt > 0) {
+        const cellVal = this.rhythmCell[slot] ?? 1;
+        gap =
+          pace *
+          (1 + (cellVal - 1) * rhythmAmt) *
+          rnd(this.eng.rng, 0.92, 1.08) *
+          density;
+      } else {
+        gap = pace * rnd(this.eng.rng, 0.55, 1.45) * density;
+      }
+      this.rhythmIdx++;
       if (breath) gap += pace * rnd(this.eng.rng, 1.5, 3.5);
       if (this.count % this.phrase === 0) {
         gap += pace * rnd(this.eng.rng, 1.5, 4);

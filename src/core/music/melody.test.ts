@@ -3,8 +3,12 @@ import { mulberry32 } from "../../lib/rng";
 import {
   generateMotif,
   mutateMotif,
+  mutateRhythmCell,
   nearestChordTone,
   pickMelodyPosition,
+  pickRhythmCell,
+  RHYTHM_CELLS,
+  rhythmAccent,
 } from "./melody";
 
 describe("pickMelodyPosition", () => {
@@ -87,6 +91,36 @@ describe("motifs (release 4)", () => {
     const diffs = base.filter((v, i) => v !== mutated[i]).length;
     expect(diffs).toBe(1);
     expect(base).toEqual([0, 2, 4, 2, 0]); // input untouched
+  });
+
+  it("rhythm cells are drawn from the table and stay in [0.25, 3]", () => {
+    const rng = mulberry32(6);
+    for (let i = 0; i < 40; i++) {
+      const cell = pickRhythmCell(rng);
+      expect(RHYTHM_CELLS.map((c) => c.join(","))).toContain(cell.join(","));
+      for (const v of cell) {
+        expect(v).toBeGreaterThanOrEqual(0.25);
+        expect(v).toBeLessThanOrEqual(3);
+      }
+    }
+  });
+
+  it("mutateRhythmCell changes at most one gap, keeping length and range", () => {
+    const base = [1, 0.5, 1, 2];
+    const mutated = mutateRhythmCell(base, mulberry32(2));
+    expect(mutated).toHaveLength(4);
+    expect(base.filter((v, i) => v !== mutated[i]).length).toBeLessThanOrEqual(1);
+    for (const v of mutated) {
+      expect(v).toBeGreaterThanOrEqual(0.25);
+      expect(v).toBeLessThanOrEqual(3);
+    }
+    expect(base).toEqual([1, 0.5, 1, 2]);
+  });
+
+  it("rhythmAccent stresses the downbeat only", () => {
+    expect(rhythmAccent(0)).toBeGreaterThan(1);
+    expect(rhythmAccent(1)).toBe(1);
+    expect(rhythmAccent(3)).toBe(1);
   });
 
   it("nearestChordTone lands on a chord tone within a few degrees", () => {

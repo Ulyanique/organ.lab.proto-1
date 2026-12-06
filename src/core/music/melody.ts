@@ -82,6 +82,52 @@ export function mutateMotif(steps: readonly number[], rng: Rng): number[] {
   return out;
 }
 
+/**
+ * Rhythmic cells: gap multipliers (in pace units) that give the melody a
+ * repeating rhythmic figure instead of uniform random spacing. Cells are
+ * short, sum to a phrase-like span, and mutate like motifs do.
+ */
+export const RHYTHM_CELLS: readonly (readonly number[])[] = [
+  [1, 1, 1, 2],
+  [0.5, 0.5, 1, 2],
+  [1, 0.5, 1, 1.5],
+  [2, 1, 1, 2],
+  [0.5, 1, 0.5, 2],
+  [1, 1, 2, 2],
+  [0.75, 0.25, 1, 2],
+  [1, 0.5, 0.5, 1, 2],
+];
+
+/** Pick a rhythmic cell (copy — callers may hold onto it). */
+export function pickRhythmCell(rng: Rng): number[] {
+  const cell = RHYTHM_CELLS[Math.floor(rng() * RHYTHM_CELLS.length)] ?? [1, 1, 1, 2];
+  return [...cell];
+}
+
+/**
+ * Mutate a cell: one gap doubles or halves (clamped to [0.25, 3]).
+ * The figure stays recognizable while its rhythm develops.
+ */
+export function mutateRhythmCell(cell: readonly number[], rng: Rng): number[] {
+  const out = [...cell];
+  if (out.length === 0) return out;
+  const idx = Math.floor(rng() * out.length);
+  const value = out[idx] ?? 1;
+  let factor = rng() < 0.5 ? 0.5 : 2;
+  if (value * factor > 3 || value * factor < 0.25) factor = factor === 2 ? 0.5 : 2;
+  out[idx] = Math.min(3, Math.max(0.25, value * factor));
+  return out;
+}
+
+/**
+ * Accent weight per position in the cell: the downbeat (index 0) speaks
+ * louder, the pickup before a long gap slightly less. The node scales
+ * the depth of this pattern by the shared intensity arc.
+ */
+export function rhythmAccent(index: number): number {
+  return index === 0 ? 1.3 : 1;
+}
+
 /** Nearest position to `pos` whose scale degree is a tone of the chord. */
 export function nearestChordTone(pos: number, chordDegree: number): number {
   const tones = new Set([

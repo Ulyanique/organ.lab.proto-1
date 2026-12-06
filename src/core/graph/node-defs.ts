@@ -91,6 +91,7 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
       r("octave", "ОКТАВА", 0, 4, 1, 2),
       r("hold", "ЛЕГАТО", 0.6, 3, 0.1, 1.5),
       r("motif", "МОТИВ", 0, 1, 0.05, 0.6),
+      r("rhythm", "РИТМ", 0, 1, 0.05, 0.65),
       r("level", "ГРОМК.", 0.1, 1, 0.05, 0.6),
     ],
   },

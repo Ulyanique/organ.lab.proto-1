@@ -152,6 +152,41 @@ describe("scale coordination (release 5)", () => {
   });
 });
 
+describe("rhythmic cells (release 7)", () => {
+  it("melody builds a rhythm cell and stays deterministic per seed", () => {
+    const run = () => {
+      const eng = makeStubEngine(31);
+      eng.scaleResult = fakeScale();
+      const node = createNode("melody", 0, 0, "mel");
+      node.params = { ...node.params, rhythm: 1, rest: 0 };
+      const rt = new MelodyRuntimeNode(eng, node);
+      rt.tick(90);
+      expect(rt.rhythmCell.length).toBeGreaterThanOrEqual(4);
+      return eng.emits.map((e) => [e.t, e.ev.vel]);
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it("with rhythm=1 gaps cluster on cell ratios, not uniformly", () => {
+    const eng = makeStubEngine(31);
+    eng.scaleResult = fakeScale();
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rhythm: 1, rest: 0, pace: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.tick(200);
+    const times = eng.emits.map((e) => e.t);
+    const gaps: number[] = [];
+    for (let i = 1; i < times.length; i++)
+      gaps.push((times[i] ?? 0) - (times[i - 1] ?? 0));
+    expect(gaps.length).toBeGreaterThan(40);
+    // Cell ratios {0.25..2}×density(≈0.9): most gaps land near 0.5/1/1.5/2 s.
+    const near = gaps.filter((g) =>
+      [0.45, 0.9, 1.35, 1.8].some((r) => Math.abs(g - r) / r < 0.18),
+    ).length;
+    expect(near / gaps.length).toBeGreaterThan(0.55);
+  });
+});
+
 describe("PedalRuntimeNode.tick", () => {
   it("emits root+fifth drone notes by default", () => {
     const eng: StubEngine = makeStubEngine(13);

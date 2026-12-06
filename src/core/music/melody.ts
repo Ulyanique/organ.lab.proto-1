@@ -82,6 +82,42 @@ export function mutateMotif(steps: readonly number[], rng: Rng): number[] {
   return out;
 }
 
+export type MotifTransform = "none" | "invert" | "retrograde" | "sequence";
+
+/**
+ * Develop a theme without losing it (release 20): inversion mirrors the
+ * offsets around the anchor, retrograde plays them backwards re-anchored
+ * to start at 0, and sequence shifts every non-anchor offset by a step.
+ * The theme itself is never modified — the return section plays it back
+ * exactly, so development is heard against a remembered original.
+ */
+export function transformMotif(
+  steps: readonly number[],
+  transform: MotifTransform,
+  sequenceStep = 2,
+): number[] {
+  if (steps.length === 0) return [];
+  const clamp = (v: number) => Math.min(7, Math.max(-7, v));
+  switch (transform) {
+    case "none":
+      return [...steps];
+    case "invert":
+      return steps.map((v) => (v === 0 ? 0 : -v));
+    case "retrograde": {
+      const reversed = [...steps].reverse();
+      const base = reversed[0] ?? 0;
+      return reversed.map((v) => clamp(v - base));
+    }
+    case "sequence":
+      return steps.map((v, i) => (i === 0 ? 0 : clamp(v + sequenceStep)));
+  }
+}
+
+/** Stretch or compress a rhythmic cell (augmentation / diminution). */
+export function scaleRhythmCell(cell: readonly number[], factor: number): number[] {
+  return cell.map((v) => Math.min(3, Math.max(0.25, v * factor)));
+}
+
 /**
  * Rhythmic cells: gap multipliers (in pace units) that give the melody a
  * repeating rhythmic figure instead of uniform random spacing. Cells are

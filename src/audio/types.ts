@@ -1,4 +1,5 @@
 import type { Rng } from "../lib/rng";
+import type { MovementSection } from "../core/music/movement";
 import type { GNode, Params } from "../core/graph/types";
 
 /** A note event travelling along `note` cables. */
@@ -46,6 +47,16 @@ export interface ScaleLike {
    * density) by, so independent nodes still share one dynamic shape.
    */
   intensity: number;
+  /**
+   * Movement section owned by ГАММА (release 20): exposition →
+   * development → calm → climax → return, roughly 10–17 minutes in
+   * total. Generators shape density, velocity, cadence strength and
+   * thematic behaviour from it; `sectionIntensity` is the dynamic
+   * centre the section pulls toward, `sectionPos` its 0–1 progress.
+   */
+  section: MovementSection;
+  sectionIntensity: number;
+  sectionPos: number;
   /** Map a scale degree to a MIDI note number. */
   midi: (degree: number) => number;
   /** Human-readable label, e.g. `D ФРИГИЙСКИЙ`. */

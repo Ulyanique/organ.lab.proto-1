@@ -11,10 +11,10 @@ describe("layout", () => {
   });
 
   it("computes node height from the definition", () => {
-    const scale = createNode("scale", 0, 0, "s"); // 4 params
+    const scale = createNode("scale", 0, 0, "s"); // 5 params
     const output = createNode("output", 0, 0, "o"); // 1 param + scope
     expect(nodeHeight(scale)).toBeGreaterThan(nodeHeight(output));
-    expect(nodeHeight(output)).toBe(nodeHeight(scale) - 3 * 22 + 54);
+    expect(nodeHeight(output)).toBe(nodeHeight(scale) - 4 * 22 + 54);
   });
 
   it("places ports on the header row", () => {

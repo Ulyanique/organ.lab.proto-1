@@ -1,3 +1,4 @@
+import { movementVelocity } from "../../core/music/movement";
 import { noteName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
@@ -30,7 +31,11 @@ export class PedalRuntimeNode extends BaseRuntimeNode {
     while (this.next < until) {
       const t = this.next;
       const p = this.params;
-      const len = num(p, "length");
+      // Sections breathe through the pedal too: longer and softer in
+      // the calm, a little shorter and firmer at the climax.
+      const len =
+        num(p, "length") *
+        (sc.section === "calm" ? 1.3 : sc.section === "climax" ? 0.9 : 1);
       const deg = this.eng.rng() < num(p, "follow") ? sc.chordDeg : 0;
       const degs =
         p.tone === "root" ? [deg] : p.tone === "fifth" ? [deg + 4] : [deg, deg + 4];
@@ -44,7 +49,8 @@ export class PedalRuntimeNode extends BaseRuntimeNode {
             vel:
               num(p, "level") *
               rnd(this.eng.rng, 0.85, 1.1) *
-              (0.75 + 0.4 * sc.intensity),
+              (0.75 + 0.4 * sc.intensity) *
+              movementVelocity(sc.section),
           },
           t + i * rnd(this.eng.rng, 0.5, 2),
         ),

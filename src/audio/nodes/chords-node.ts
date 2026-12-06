@@ -4,6 +4,7 @@ import {
   PHRASE_LENGTH,
   ROMAN_NUMERALS,
 } from "../../core/music/chords";
+import { movementVelocity } from "../../core/music/movement";
 import { pitchClassName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
@@ -41,13 +42,23 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
       const t = this.next;
       const p = this.params;
       const pos = this.phrasePos;
-      const deg = nextChordInForm(
-        this.deg,
-        this.first,
-        pos,
-        num(p, "form"),
-        this.eng.rng,
+      // Movement colour: the return and climax cadence harder, the
+      // development wanders more freely than the user's ФОРМА asks.
+      const form = Math.min(
+        1,
+        Math.max(
+          0,
+          num(p, "form") +
+            (sc.section === "return"
+              ? 0.25
+              : sc.section === "climax"
+                ? 0.12
+                : sc.section === "development"
+                  ? -0.15
+                  : 0),
+        ),
       );
+      const deg = nextChordInForm(this.deg, this.first, pos, form, this.eng.rng);
       this.first = false;
       this.deg = deg;
       this.phrasePos = (this.phrasePos + 1) % PHRASE_LENGTH;
@@ -56,9 +67,11 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
       const degs = leadVoicing(p.voicing as string, deg, this.prevDegrees);
       this.prevDegrees = degs;
       const notes = degs.map((d) => sc.midi(d + base));
-      const spread = num(p, "spread");
+      const spread =
+        num(p, "spread") *
+        (sc.section === "calm" ? 0.65 : sc.section === "climax" ? 1.2 : 1);
       const level = num(p, "level");
-      const arcVel = 0.7 + 0.45 * sc.intensity;
+      const arcVel = (0.7 + 0.45 * sc.intensity) * movementVelocity(sc.section);
       notes.forEach((midi, i) => {
         this.eng.emit(
           this.node.id,

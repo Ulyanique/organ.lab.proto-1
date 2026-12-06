@@ -52,6 +52,7 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
       ),
       r("drift", "ДРЕЙФ", 0, 1, 0.05, 0.35),
       r("arc", "ДУГА", 0, 1, 0.05, 0.5),
+      r("movement", "ДВИЖЕНИЕ", 0, 1, 0.05, 0.7),
     ],
   },
   chords: {

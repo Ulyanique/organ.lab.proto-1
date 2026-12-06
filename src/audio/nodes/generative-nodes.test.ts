@@ -11,6 +11,9 @@ function fakeScale(): ScaleLike {
     chordDeg: 2,
     phrasePos: 0,
     intensity: 0.55,
+    section: "exposition",
+    sectionIntensity: 0.55,
+    sectionPos: 0,
     midi: (degree: number) => 48 + degree,
     label: () => "C ФРИГИЙСКИЙ",
   };
@@ -136,6 +139,32 @@ describe("scale coordination (release 5)", () => {
       return eng.emits[0]?.ev.vel ?? 0;
     };
     expect(firstVel(1)).toBeGreaterThan(firstVel(0) * 1.5);
+  });
+
+  it("movement theme: the return reprises the stated theme exactly", () => {
+    const eng = makeStubEngine(31);
+    const sc = fakeScale();
+    eng.scaleResult = sc;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.tick(12);
+    expect(rt.themeSteps.length).toBeGreaterThanOrEqual(5);
+    expect(rt.motifSteps).toEqual(rt.themeSteps);
+    // Section hops drive statement → transformation → exact reprise.
+    sc.section = "development";
+    rt.tick(26);
+    expect(rt.motifSteps).not.toEqual(rt.themeSteps);
+    sc.section = "calm";
+    rt.tick(40);
+    expect(rt.motifSteps).toEqual(rt.themeSteps);
+    sc.section = "return";
+    rt.tick(54);
+    expect(rt.motifSteps).toEqual(rt.themeSteps);
+    // A new movement after the return forgets the old theme.
+    sc.section = "exposition";
+    rt.tick(70);
+    expect(rt.motifSteps).toEqual(rt.themeSteps);
   });
 
   it("melody refreshes its motif when the chord phrase wraps (cadence breath)", () => {

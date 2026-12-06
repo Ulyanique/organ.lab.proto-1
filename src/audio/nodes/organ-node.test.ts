@@ -16,6 +16,7 @@ import {
   pipeSpeechScoopCents,
   pipeSpeechTauS,
   QUALITY_PRESETS,
+  rankPanValue,
   REGISTRATION_RANKS,
   REGISTRATIONS,
   releaseTauS,
@@ -65,7 +66,8 @@ describe("OrganRuntimeNode.receive", () => {
   it("places partial oscillators at f0 × ratio", () => {
     const eng = makeStubEngine();
     const node = createNode("organ", 0, 0, "o");
-    node.params = { ...node.params, reg: "principal", chorus: 0 };
+    // Partial ratios are measured in equal temperament (release 21).
+    node.params = { ...node.params, reg: "principal", chorus: 0, temper: "equal" };
     const rt = new OrganRuntimeNode(eng, node);
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
@@ -567,8 +569,46 @@ describe("OrganRuntimeNode stereo, rotor and room (release 2)", () => {
     const pans = eng.fakeCtx.panners.slice(before).map((p) => p.pan.value);
     expect(Math.max(...pans)).toBeGreaterThan(0.5);
     expect(Math.min(...pans)).toBeLessThan(0.5);
-    // Main voice pan: ((84-60)/24)*0.5*width = 0.5
-    expect(pans).toContain(0.5);
+    // Main voice pan (release 21 rank placement): diapason centre 0,
+    // compass ((84-60)/24)*0.5 = 0.5 scaled by spread 0.95, C-side
+    // chest division −0.08, width 1 → 0.395.
+    expect(pans.some((v) => Math.abs(v - 0.395) < 1e-9)).toBe(true);
+  });
+
+  it("rank placement: flutes sit narrower than mixtures, width=0 is mono", () => {
+    expect(rankPanValue("flute", 84, 1)).toBeLessThan(rankPanValue("mixture", 84, 1));
+    expect(rankPanValue("bourdon", 48, 1)).toBeLessThan(0); // back-left family
+    expect(rankPanValue("mixture", 72, 0)).toBe(0);
+    // C/C# chest division: adjacent semitones lean to opposite sides.
+    expect(rankPanValue("principal", 60, 1)).toBeLessThan(
+      rankPanValue("principal", 61, 1),
+    );
+  });
+
+  it("historical tuning retunes the pipe: meantone E and baroque pitch", () => {
+    const f0Of = (params: Record<string, unknown>, midi: number) => {
+      const eng = makeStubEngine();
+      const node = createNode("organ", 0, 0, "o");
+      node.params = { ...node.params, reg: "diapason", chorus: 0, ...params };
+      const rt = new OrganRuntimeNode(eng, node);
+      const before = eng.fakeCtx.oscillators.length;
+      rt.receive({ midi, dur: 2, vel: 0.8 }, 0);
+      const freqs = eng.fakeCtx.oscillators
+        .slice(before)
+        .map((o) => o.frequency.value)
+        .filter((f) => f >= 100);
+      // The 8′ fundamental is the partial nearest the equal-tempered
+      // pitch (the 16′ drawbar sits an octave below it).
+      const target = 440 * Math.pow(2, (midi - 69) / 12);
+      return freqs.reduce((best, f) =>
+        Math.abs(f - target) < Math.abs(best - target) ? f : best,
+      );
+    };
+    // E4: equal 329.63 Hz, meantone −13.69 ¢ → ≈327.0 Hz.
+    expect(f0Of({ temper: "equal" }, 64)).toBeCloseTo(329.63, 1);
+    expect(f0Of({ temper: "meantone" }, 64)).toBeCloseTo(327.0, 0);
+    // A4 at the baroque standard comes out at 415 Hz.
+    expect(f0Of({ temper: "equal", pitch: 415 }, 69)).toBeCloseTo(415, 0);
   });
 });
 
@@ -584,7 +624,7 @@ describe("OrganRuntimeNode ranks and pedal (release 3)", () => {
   it("reed rank adds 6th and 7th harmonics the drawbars cannot make", () => {
     const eng = makeStubEngine();
     const node = createNode("organ", 0, 0, "o");
-    node.params = { ...node.params, reg: "reed", chorus: 0, pedal: 0 };
+    node.params = { ...node.params, reg: "reed", chorus: 0, pedal: 0, temper: "equal" };
     const rt = new OrganRuntimeNode(eng, node);
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 69, dur: 2, vel: 1 }, 0); // A4 = 440 Hz
@@ -600,7 +640,13 @@ describe("OrganRuntimeNode ranks and pedal (release 3)", () => {
   it("mixture rank breaks down an octave for high notes", () => {
     const eng = makeStubEngine();
     const node = createNode("organ", 0, 0, "o");
-    node.params = { ...node.params, reg: "mixture", chorus: 0, pedal: 0 };
+    node.params = {
+      ...node.params,
+      reg: "mixture",
+      chorus: 0,
+      pedal: 0,
+      temper: "equal",
+    };
     const rt = new OrganRuntimeNode(eng, node);
     const before = eng.fakeCtx.oscillators.length;
     rt.receive({ midi: 93, dur: 2, vel: 1 }, 0); // A6 = 1760 Hz

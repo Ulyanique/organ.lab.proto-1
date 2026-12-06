@@ -1,3 +1,4 @@
+import { temperedFrequency, type TemperamentKey } from "../../core/music/temperament";
 import { midiToFrequency } from "../../core/music/theory";
 import type { GNode, Params } from "../../core/graph/types";
 import type { EnginePort, NoteEv } from "../types";
@@ -53,6 +54,44 @@ const FORMANT_HZ: Record<string, number> = {
   mixture: 900,
   tutti: 1100,
 };
+
+/**
+ * Rank placement on the chest (release 21): each registration family
+ * sits at its own place in the case — stopped flutes at the back
+ * (narrow, slightly left), mixtures spread wide with the small pipes,
+ * reeds projecting a touch right, pedal towers flanking the case
+ * (wider still). On top of the family placement, the classic C / C♯
+ * chest division alternates semitones subtly left/right, and the
+ * compass tilt (low left → high right) is scaled per family. The
+ * user's ШИРИНА scales the whole picture; 0 is mono centre, as before.
+ */
+export const RANK_PLACEMENT: Record<string, { center: number; spread: number }> = {
+  principal: { center: 0, spread: 1 },
+  diapason: { center: 0, spread: 0.95 },
+  bourdon: { center: -0.07, spread: 0.7 },
+  flute: { center: 0.06, spread: 0.65 },
+  reed: { center: 0.09, spread: 0.85 },
+  plenum: { center: 0, spread: 1.05 },
+  mixture: { center: 0, spread: 1.15 },
+  tutti: { center: 0, spread: 1.1 },
+};
+
+/** Stereo pan of one voice from its rank placement (pure, exported for tests). */
+export function rankPanValue(
+  reg: string | undefined,
+  midi: number,
+  width: number,
+  pedalRank = false,
+): number {
+  const place = RANK_PLACEMENT[reg ?? ""] ?? RANK_PLACEMENT.diapason;
+  if (!place) return 0;
+  const compass = Math.max(-0.5, Math.min(0.5, ((midi - 60) / 24) * 0.5));
+  const spread = place.spread * (pedalRank ? 1.3 : 1);
+  const pc = ((Math.round(midi) % 12) + 12) % 12;
+  const chestSide = (pc % 2 === 0 ? -1 : 1) * 0.08;
+  const raw = (place.center + compass * spread + chestSide) * width;
+  return Math.max(-0.9, Math.min(0.9, raw));
+}
 
 /** Pedal rank: 32′ + 16′ weight, only for low notes (see PEDAL_MAX_MIDI). */
 const PEDAL_RANK: RankSpec = { ratio: 0.25, level: 1, harmonics: [1, 0.45] };
@@ -846,7 +885,19 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const c = this.ctx;
     const p = this.params;
     const levels = REGISTRATIONS[p.reg as string] ?? REGISTRATIONS.diapason ?? [];
-    const f0 = midiToFrequency(ev.midi); // 8′ fundamental
+    // Historical tuning (release 21): the whole pipe is retuned, so the
+    // fundamental, every partial, the celeste copies and the chiff all
+    // follow from this one frequency. Temperament tables are anchored
+    // at C (a property of the instrument), pitch is the A4 standard;
+    // older patches without the keys fall back to Vallotti at 440 Hz.
+    const temperKey = (
+      typeof p.temper === "string" ? p.temper : "vallotti"
+    ) as TemperamentKey;
+    const pitchRaw = Number(p.pitch);
+    const pitchA4 = Number.isFinite(pitchRaw)
+      ? Math.min(465, Math.max(415, pitchRaw))
+      : 440;
+    const f0 = temperedFrequency(ev.midi, temperKey, pitchA4); // 8′ fundamental
     // Extra ranks (mixture/reed per registration, pedal 32′ for low
     // notes) are summed with the drawbars before normalization.
     const ranks: RankSpec[] = [...(REGISTRATION_RANKS[p.reg as string] ?? [])];
@@ -940,8 +991,12 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     // opens and recovers as its speech settles (setTargetAtTime below).
     const sag = windPressureSagCents(pressure);
 
-    const voicePanValue =
-      Math.max(-0.5, Math.min(0.5, ((ev.midi - 60) / 24) * 0.5)) * width;
+    const voicePanValue = rankPanValue(
+      p.reg as string,
+      ev.midi,
+      width,
+      pedal > 0.01 && ev.midi <= PEDAL_MAX_MIDI,
+    );
     const voicePan = c.createStereoPanner();
     voicePan.pan.value = voicePanValue;
     // Per-voice body formant: fixed-Hz resonance (registration family,
@@ -1164,7 +1219,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (chiff > 0.02 && noise) {
       const src = c.createBufferSource();
       src.buffer = noise;
-      const f0Hz = midiToFrequency(ev.midi);
+      const f0Hz = f0;
       // Chiff follows the pipe, not one fixed recipe (release 19): its
       // bands, sharpness, length and strength come from the registration
       // family, while low pressure darkens and stretches it and a harder

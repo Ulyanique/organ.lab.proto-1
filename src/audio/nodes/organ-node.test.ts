@@ -199,6 +199,53 @@ describe("OrganRuntimeNode frequency-dependent release (release 12)", () => {
   });
 });
 
+describe("OrganRuntimeNode click hardening (release 13)", () => {
+  it("never starts a voice in the past (late notes clamp to now)", () => {
+    const eng = makeStubEngine();
+    eng.fakeCtx.currentTime = 10;
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 69, dur: 2, vel: 1 }, 2); // scheduled 8 s ago
+    const starts = eng.fakeCtx.oscillators
+      .slice(before)
+      .flatMap((o) => o.startCalls)
+      .filter((v): v is number => typeof v === "number");
+    expect(starts.length).toBeGreaterThan(0);
+    expect(Math.min(...starts)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("steals the oldest voice with a fade instead of refusing", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    for (const m of [60, 62, 64, 65]) rt.receive({ midi: m, dur: 5, vel: 1 }, 0);
+    expect(rt.voices).toHaveLength(4);
+    rt.oscLoad = MAX_OSCILLATORS; // force the budget wall
+    rt.receive({ midi: 67, dur: 5, vel: 1 }, 0);
+    expect(rt.voices).toHaveLength(5); // new voice played…
+    expect(rt.voices[0]?.stolen).toBe(true); // …oldest is fading out
+    expect(rt.voices[0]?.gain.gain.value).toBe(0);
+    expect(rt.voices[1]?.stolen).toBe(false);
+  });
+
+  it("removes the voice from the registry when its oscillators end", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.oscillators.length;
+    rt.receive({ midi: 60, dur: 5, vel: 1 }, 0);
+    expect(rt.voices).toHaveLength(1);
+    for (const o of eng.fakeCtx.oscillators.slice(before)) o.onended?.();
+    expect(rt.voices).toHaveLength(0);
+    expect(rt.active).toBe(0);
+    expect(rt.oscLoad).toBe(0);
+  });
+});
+
 describe("OrganRuntimeNode formant and reed stretch (release 11)", () => {
   it("reed rank carries the stretch coefficient", () => {
     expect(REGISTRATION_RANKS.reed?.[0]?.stretch).toBeCloseTo(0.00035);

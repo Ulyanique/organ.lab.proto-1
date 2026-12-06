@@ -219,6 +219,16 @@ const REFL_FEEDBACK = 0.24;
  * delays + amplitude modulation, L/R in antiphase), and a bank of short
  * feedback delays modelling early reflections in the case/room.
  */
+/** Bookkeeping for one sounding voice (stealing, budget, cleanup). */
+export interface VoiceRec {
+  gain: GainNode;
+  oscillators: OscillatorNode[];
+  nodes: AudioNode[];
+  cost: number;
+  started: number;
+  stolen: boolean;
+}
+
 export class OrganRuntimeNode extends BaseRuntimeNode {
   params: Params = {};
   bus: GainNode;
@@ -251,6 +261,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   reflDelays: DelayNode[] = [];
   active = 0;
   oscLoad = 0;
+  voices: VoiceRec[] = [];
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -408,8 +419,29 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     this.windLfoGain.gain.setTargetAtTime(base * 0.35, t, 0.15);
   }
 
+  /**
+   * Fade the oldest sounding voice out in ~40 ms and stop it, freeing
+   * budget. Sounding voices are never cut hard — a hard stop at
+   * non-zero gain is exactly the click this replaces.
+   */
+  stealOldest(now: number): boolean {
+    const rec = this.voices.find((v) => !v.stolen);
+    if (!rec) return false;
+    rec.stolen = true;
+    this.oscLoad -= rec.cost;
+    rec.gain.gain.cancelScheduledValues(now);
+    rec.gain.gain.setTargetAtTime(0, now, 0.012);
+    for (const osc of rec.oscillators) {
+      try {
+        osc.stop(now + 0.18);
+      } catch {
+        /* already stopped */
+      }
+    }
+    return true;
+  }
+
   receive(ev: NoteEv, t: number): void {
-    if (this.active >= MAX_VOICES) return;
     const c = this.ctx;
     const p = this.params;
     const levels = REGISTRATIONS[p.reg as string] ?? REGISTRATIONS.diapason ?? [];
@@ -436,15 +468,27 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         .slice(0, Math.floor(MAX_CELESTE_COPIES / 2))
         .map((x) => x.i),
     );
-    // Refuse the note if it would exceed the oscillator budget — before
-    // creating any voice nodes. At least 4 voices always play.
     const estCopies = num(p, "chorus") * 0.4 > 0.01 ? copySet.size * 2 : 0;
     const estOsc = partials.length + estCopies + 2;
+    // Over a cap: steal the oldest voice (40 ms fade) instead of
+    // refusing, up to a few times; refuse only when nothing can fade.
+    let guard = 0;
+    while (
+      (this.active >= MAX_VOICES ||
+        (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS)) &&
+      guard++ < 4
+    ) {
+      if (!this.stealOldest(c.currentTime)) return;
+    }
     if (this.active >= 4 && this.oscLoad + estOsc > MAX_OSCILLATORS) return;
+    // Click hardening: the engine schedules 1.8 s ahead; if the main
+    // thread stalls, t lands in the past and envelopes would start at
+    // peak instantly — a click. Never start a voice in the past.
+    const start = Math.max(t, c.currentTime + 0.01);
     const atk = velocityAttack(Math.max(0.02, num(p, "attack")), ev.vel);
     const rel = Math.max(0.1, num(p, "release"));
     const amp = VOICE_AMP * ev.vel;
-    const end = t + Math.max(ev.dur, atk + 0.1);
+    const end = start + Math.max(ev.dur, atk + 0.1);
     // Oscillators stop only after the slowest partial (the lowest one)
     // has decayed ~5.5 tau — stopping earlier would cut the tail and
     // click. Frequency-dependent release (releaseTauS) makes that
@@ -481,7 +525,11 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     formant.Q.value = 1.1;
     formant.gain.value = num(p, "body") * 5;
     voicePan.connect(formant);
-    formant.connect(this.bus);
+    // Per-voice master gain: the single point a voice can be faded by
+    // (voice stealing) without touching any partial envelope.
+    const voiceGain = c.createGain();
+    formant.connect(voiceGain);
+    voiceGain.connect(this.bus);
 
     // Living pipe speech: two wobble LFOs (slow bellows sway, faster
     // turbulence) breathe on the partial bands — upper partials wobble
@@ -520,14 +568,15 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     slowLfo.connect(slowDepthLow).connect(bandLow.gain);
     slowLfo.connect(slowDepthHigh).connect(bandHigh.gain);
     fastLfo.connect(fastDepthHigh).connect(bandHigh.gain);
-    slowLfo.start(t);
+    slowLfo.start(start);
     slowLfo.stop(stopAt);
-    fastLfo.start(t);
+    fastLfo.start(start);
     fastLfo.stop(stopAt);
 
     const voiceNodes: AudioNode[] = [
       voicePan,
       formant,
+      voiceGain,
       bandLow,
       bandHigh,
       shaperIn,
@@ -544,8 +593,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // Upper partials bloom a touch later than the fundamental.
       const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
       const peak = amp * partial.gain * airDamping(f0 * partial.ratio);
-      pg.gain.setValueAtTime(0, t);
-      pg.gain.linearRampToValueAtTime(peak, t + atkI);
+      pg.gain.setValueAtTime(0, start);
+      pg.gain.linearRampToValueAtTime(peak, start + atkI);
       pg.gain.setValueAtTime(peak, end);
       pg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
       pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
@@ -554,7 +603,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       // Per-pipe jitter and a sub-ms start offset: partials are never
       // perfectly harmonic nor phase-aligned, and repeats differ.
       const jitter = pipeJitterCents(partial.ratio, this.eng.rng());
-      const startAt = t + this.eng.rng() * 0.0025;
+      const startAt = start + this.eng.rng() * 0.0025;
       // Speech: each pipe (partial) scoops up to pitch from below, big
       // pipes slower; wind sag (release 6) adds on top of the scoop.
       const partialFreq = f0 * partial.ratio;
@@ -563,8 +612,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       const osc = c.createOscillator();
       osc.frequency.value = partialFreq;
       osc.detune.value = jitter;
-      osc.detune.setValueAtTime(jitter - sag - scoop, t);
-      osc.detune.setTargetAtTime(jitter, t, tau);
+      osc.detune.setValueAtTime(jitter - sag - scoop, start);
+      osc.detune.setTargetAtTime(jitter, start, tau);
       osc.connect(pg);
       osc.start(startAt);
       osc.stop(stopAt);
@@ -573,19 +622,19 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       if (copyGain > 0.01 && copySet.has(pi)) {
         for (const side of [-1, 1] as const) {
           const cg = c.createGain();
-          cg.gain.setValueAtTime(0, t);
-          cg.gain.linearRampToValueAtTime(peak * copyGain, t + atkI);
+          cg.gain.setValueAtTime(0, start);
+          cg.gain.linearRampToValueAtTime(peak * copyGain, start + atkI);
           cg.gain.setValueAtTime(peak * copyGain, end);
           cg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
           const pan = c.createStereoPanner();
           pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));
-          cg.connect(pan).connect(this.bus);
+          cg.connect(pan).connect(voiceGain);
           voiceNodes.push(cg, pan);
           const copy = c.createOscillator();
           copy.frequency.value = f0 * partial.ratio;
           copy.detune.value = side * copyDetune + jitter;
-          copy.detune.setValueAtTime(side * copyDetune + jitter - sag - scoop, t);
-          copy.detune.setTargetAtTime(side * copyDetune + jitter, t, tau);
+          copy.detune.setValueAtTime(side * copyDetune + jitter - sag - scoop, start);
+          copy.detune.setTargetAtTime(side * copyDetune + jitter, start, tau);
           copy.connect(cg);
           copy.start(startAt);
           copy.stop(stopAt);
@@ -594,8 +643,17 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       }
     }
 
+    const rec: VoiceRec = {
+      gain: voiceGain,
+      oscillators,
+      nodes: voiceNodes,
+      cost: oscillators.length,
+      started: start,
+      stolen: false,
+    };
+    this.voices.push(rec);
     this.active++;
-    this.oscLoad += oscillators.length;
+    this.oscLoad += rec.cost;
     this.updateWind();
     let remaining = oscillators.length;
     for (const osc of oscillators) {
@@ -603,7 +661,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         remaining--;
         if (remaining === 0) {
           this.active--;
-          this.oscLoad -= oscillators.length;
+          if (!rec.stolen) this.oscLoad -= rec.cost;
+          const ix = this.voices.indexOf(rec);
+          if (ix >= 0) this.voices.splice(ix, 1);
           this.updateWind();
           for (const n of voiceNodes) n.disconnect();
         }
@@ -623,9 +683,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       bp.frequency.value = Math.min(9000, f0Hz * 2);
       bp.Q.value = 3;
       const cg = c.createGain();
-      cg.gain.setValueAtTime(0, t);
-      cg.gain.linearRampToValueAtTime(chiff * 0.35 * ev.vel, t + Math.min(0.03, atk));
-      cg.gain.setTargetAtTime(0, t + 0.03, 0.08);
+      cg.gain.setValueAtTime(0, start);
+      cg.gain.linearRampToValueAtTime(chiff * 0.35 * ev.vel, start + Math.min(0.03, atk));
+      cg.gain.setTargetAtTime(0, start + 0.03, 0.08);
       // …and a longer breath that lasts as long as the pipe's speech
       // (big pipes breathe longer), lower and darker than the click.
       const bp2 = c.createBiquadFilter();
@@ -633,13 +693,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       bp2.frequency.value = Math.min(7000, f0Hz * 1.5);
       bp2.Q.value = 1.1;
       const cg2 = c.createGain();
-      cg2.gain.setValueAtTime(0, t);
-      cg2.gain.linearRampToValueAtTime(chiff * 0.16 * ev.vel, t + Math.min(0.05, atk));
-      cg2.gain.setTargetAtTime(0, t + 0.04, speechTauS(f0Hz) * 1.6);
+      cg2.gain.setValueAtTime(0, start);
+      cg2.gain.linearRampToValueAtTime(
+        chiff * 0.16 * ev.vel,
+        start + Math.min(0.05, atk),
+      );
+      cg2.gain.setTargetAtTime(0, start + 0.04, speechTauS(f0Hz) * 1.6);
       src.connect(bp).connect(cg).connect(this.bus);
       src.connect(bp2).connect(cg2).connect(this.bus);
-      src.start(t, this.eng.rng() * 0.5);
-      src.stop(t + Math.max(0.9, speechTauS(f0Hz) * 8));
+      src.start(start, this.eng.rng() * 0.5);
+      src.stop(start + Math.max(0.9, speechTauS(f0Hz) * 8));
       src.onended = () => {
         cg.disconnect();
         cg2.disconnect();

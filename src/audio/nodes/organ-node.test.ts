@@ -8,6 +8,7 @@ import {
   MAX_CELESTE_COPIES,
   MAX_OSCILLATORS,
   MAX_VOICES,
+  nextAutoQualityTier,
   OrganRuntimeNode,
   pipeJitterCents,
   QUALITY_PRESETS,
@@ -685,6 +686,28 @@ describe("OrganRuntimeNode quality and voice ceiling (release 16)", () => {
     const sounding = rt.voices.filter((v) => !v.stolen);
     expect(sounding.length).toBeLessThanOrEqual(4);
     expect(rt.voices.some((v) => v.stolen)).toBe(true);
+  });
+
+  it("АВТО steps down at once on overload and up only after calm checks", () => {
+    expect(nextAutoQualityTier("max", 80, 0.2, 0).tier).toBe("std");
+    expect(nextAutoQualityTier("std", 5, 0.97, 0).tier).toBe("eco");
+    expect(nextAutoQualityTier("std", 5, 0.2, 0).tier).toBe("std");
+    expect(nextAutoQualityTier("std", 5, 0.2, 1).tier).toBe("std");
+    expect(nextAutoQualityTier("std", 5, 0.2, 2).tier).toBe("max");
+    expect(nextAutoQualityTier("max", 5, 0.2, 2).tier).toBe("max");
+  });
+
+  it("АВТО drives the effective preset used by new voices", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, quality: "auto" };
+    const rt = new OrganRuntimeNode(eng, node);
+    expect(rt.effectiveQuality()).toBe(QUALITY_PRESETS.std);
+    rt.updateAutoQuality(90, 0);
+    expect(rt.autoTier).toBe("eco");
+    expect(rt.effectiveQuality()).toBe(QUALITY_PRESETS.eco);
+    rt.updateAutoQuality(90, 0);
+    expect(rt.autoTier).toBe("eco");
   });
 });
 

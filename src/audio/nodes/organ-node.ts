@@ -128,6 +128,43 @@ export const QUALITY_PRESETS: Record<string, QualityPreset> = {
   max: { osc: 576, celeste: 4, tail: 1.15 },
 };
 
+export type QualityTier = "eco" | "std" | "max";
+const QUALITY_ORDER: readonly QualityTier[] = ["eco", "std", "max"];
+
+/**
+ * One step of the КАЧЕСТВО=АВТО controller (release 18). It reacts
+ * immediately to overload (scheduler lag or a nearly exhausted oscillator
+ * budget), but requires several consecutive calm evaluations before
+ * stepping back up. That hysteresis is deliberate: quality changes apply
+ * only to newly started voices, and flapping between budgets on every
+ * evaluation would make the patch's density unpredictable.
+ */
+export function nextAutoQualityTier(
+  current: QualityTier,
+  lagMs: number,
+  loadRatio: number,
+  calmEvaluations: number,
+): { tier: QualityTier; calmEvaluations: number } {
+  const index = QUALITY_ORDER.indexOf(current);
+  if (lagMs >= 45 || loadRatio >= 0.92) {
+    return {
+      tier: QUALITY_ORDER[Math.max(0, index - 1)] ?? "eco",
+      calmEvaluations: 0,
+    };
+  }
+  if (lagMs <= 15 && loadRatio <= 0.6) {
+    const calm = calmEvaluations + 1;
+    return {
+      tier:
+        calm >= 3
+          ? (QUALITY_ORDER[Math.min(QUALITY_ORDER.length - 1, index + 1)] ?? "max")
+          : current,
+      calmEvaluations: calm >= 3 ? 0 : calm,
+    };
+  }
+  return { tier: current, calmEvaluations: 0 };
+}
+
 const TREMOLO_RATE_HZ = 4.6;
 /**
  * Voice amplitude at velocity 1. Tuned so a single diapason voice peaks
@@ -320,6 +357,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   active = 0;
   oscLoad = 0;
   voices: VoiceRec[] = [];
+  /** Current КАЧЕСТВО=АВТО step; changed only by the engine's 1 s check. */
+  autoTier: QualityTier = "std";
+  private autoCalmEvaluations = 0;
 
   constructor(eng: EnginePort, node: GNode) {
     super(eng, node);
@@ -493,6 +533,27 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     this.windLfoGain.gain.setTargetAtTime(base * 0.35, t, 0.15);
   }
 
+  /** Feed one periodic load evaluation into КАЧЕСТВО=АВТО. */
+  updateAutoQuality(lagMs: number, loadRatio: number): void {
+    if (this.params.quality !== "auto") return;
+    const next = nextAutoQualityTier(
+      this.autoTier,
+      lagMs,
+      loadRatio,
+      this.autoCalmEvaluations,
+    );
+    this.autoTier = next.tier;
+    this.autoCalmEvaluations = next.calmEvaluations;
+  }
+
+  /** Preset that newly started voices should use right now. */
+  effectiveQuality(): QualityPreset {
+    if (this.params.quality === "auto") {
+      return QUALITY_PRESETS[this.autoTier] ?? STD_QUALITY;
+    }
+    return QUALITY_PRESETS[this.params.quality as string] ?? STD_QUALITY;
+  }
+
   /**
    * Fade the oldest sounding voice out in ~40 ms and stop it, freeing
    * budget. Sounding voices are never cut hard — a hard stop at
@@ -535,7 +596,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     if (partials.length === 0) return;
     // User quality: render budget, celeste richness, tail length and the
     // voice ceiling (ГОЛОСА) all scale from the node params (release 16).
-    const q = QUALITY_PRESETS[p.quality as string] ?? STD_QUALITY;
+    const q = this.effectiveQuality();
     const voicesRaw = Number(p.voices);
     const voiceCap = Number.isFinite(voicesRaw)
       ? Math.min(36, Math.max(4, Math.round(voicesRaw)))

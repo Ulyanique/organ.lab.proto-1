@@ -167,6 +167,7 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
         "quality",
         "КАЧЕСТВО",
         [
+          ["auto", "АВТО"],
           ["eco", "ЭКОНОМ"],
           ["std", "БАЛАНС"],
           ["max", "МАКС"],
@@ -206,6 +207,15 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
     input: "audio",
     output: "audio",
     params: [
+      s(
+        "mode",
+        "РЕЖИМ",
+        [
+          ["conv", "КОНВОЛЮЦИЯ"],
+          ["algo", "ЛЁГКИЙ ЗАЛ"],
+        ],
+        "conv",
+      ),
       r("decay", "ЗАТУХ.", 1, 16, 0.5, 10, "с"),
       r("damp", "ДЕМПФ.", 0, 1, 0.05, 0.6),
       r("mix", "МИКС", 0, 1, 0.01, 0.5),
@@ -235,6 +245,22 @@ export const NODE_DEFS: Record<NodeType, NodeDef> = {
     visual: "wave",
     params: [r("gain", "УСИЛ.", 0.5, 4, 0.25, 1)],
   },
+  level: {
+    type: "level",
+    title: "УРОВЕНЬ",
+    input: "audio",
+    output: "audio",
+    visual: "level",
+    params: [r("gain", "УСИЛ.", 0.5, 4, 0.25, 1)],
+  },
+  phase: {
+    type: "phase",
+    title: "ФАЗА",
+    input: "audio",
+    output: "audio",
+    visual: "phase",
+    params: [r("gain", "УСИЛ.", 0.5, 4, 0.25, 1)],
+  },
   output: {
     type: "output",
     title: "ВЫХОД",
@@ -259,5 +285,7 @@ export const ADDABLE: NodeType[] = [
   "spectrum",
   "spectrogram",
   "wave",
+  "level",
+  "phase",
   "output",
 ];

@@ -63,6 +63,8 @@ export class Engine implements EnginePort {
   private conns: [AudioNode, AudioNode][] = [];
   private edgeSig = "";
   private timer: number | undefined;
+  private schedulerWorker: Worker | null = null;
+  private schedulerUrl: string | null = null;
   private lastTickMs = 0;
   private lagEmaMs = 0;
   private tickCount = 0;
@@ -93,14 +95,14 @@ export class Engine implements EnginePort {
     this.conns = [];
     this.edgeSig = "";
     this.sync(this.graphNodes, this.graphEdges);
-    this.timer = window.setInterval(() => this.tick(), TICK_INTERVAL_MS);
+    this.startScheduler();
     this.tick();
   }
 
   stop(): void {
     if (!this.running || !this.ctx || !this.master) return;
     this.running = false;
-    window.clearInterval(this.timer);
+    this.stopScheduler();
     const ctx = this.ctx;
     const now = ctx.currentTime;
     this.master.gain.cancelScheduledValues(now);
@@ -193,6 +195,77 @@ export class Engine implements EnginePort {
     }
   }
 
+  /**
+   * Scheduler heartbeat. A tiny Blob Worker owns the 150 ms interval so
+   * the wake-up does not depend on a window timer; the actual scheduling
+   * still runs here because runtime nodes and WebAudio objects live on
+   * the main thread. Any Worker failure falls back to `setInterval`.
+   */
+  private startScheduler(): void {
+    this.stopScheduler();
+    try {
+      if (
+        typeof Worker !== "undefined" &&
+        typeof Blob !== "undefined" &&
+        typeof URL !== "undefined"
+      ) {
+        const source = [
+          "let timer;",
+          "self.onmessage = (event) => {",
+          '  if (event.data === "start") {',
+          "    clearInterval(timer);",
+          `    timer = setInterval(() => postMessage("tick"), ${TICK_INTERVAL_MS});`,
+          "  }",
+          '  if (event.data === "stop") clearInterval(timer);',
+          "};",
+        ].join("\n");
+        this.schedulerUrl = URL.createObjectURL(
+          new Blob([source], { type: "text/javascript" }),
+        );
+        const worker = new Worker(this.schedulerUrl);
+        worker.onmessage = () => {
+          if (this.running) this.tick();
+        };
+        worker.onerror = () => {
+          if (this.schedulerWorker !== worker) return;
+          this.stopScheduler();
+          if (this.running) this.startIntervalScheduler();
+        };
+        this.schedulerWorker = worker;
+        worker.postMessage("start");
+        return;
+      }
+    } catch {
+      this.schedulerWorker = null;
+    }
+    this.startIntervalScheduler();
+  }
+
+  private startIntervalScheduler(): void {
+    if (this.timer !== undefined) return;
+    this.timer = window.setInterval(() => this.tick(), TICK_INTERVAL_MS);
+  }
+
+  private stopScheduler(): void {
+    if (this.schedulerWorker) {
+      try {
+        this.schedulerWorker.postMessage("stop");
+      } catch {
+        /* worker already gone */
+      }
+      this.schedulerWorker.terminate();
+      this.schedulerWorker = null;
+    }
+    if (this.schedulerUrl) {
+      URL.revokeObjectURL(this.schedulerUrl);
+      this.schedulerUrl = null;
+    }
+    if (this.timer !== undefined) {
+      window.clearInterval(this.timer);
+      this.timer = undefined;
+    }
+  }
+
   private tick(): void {
     if (!this.ctx) return;
     // Scheduler lag: how late this tick fired versus its interval — the
@@ -214,6 +287,10 @@ export class Engine implements EnginePort {
         if (rt instanceof OrganRuntimeNode) {
           voices += rt.active;
           oscillators += rt.oscLoad;
+          // КАЧЕСТВО=АВТО consumes the same once-a-second evaluation:
+          // no extra timer, and changes affect only future voices.
+          const budget = rt.effectiveQuality().osc;
+          rt.updateAutoQuality(this.lagEmaMs, budget > 0 ? rt.oscLoad / budget : 0);
         } else if (rt instanceof OutputRuntimeNode) {
           outputs.push(rt.node.id);
         }
@@ -279,6 +356,11 @@ export class Engine implements EnginePort {
   /** Analyser of a node that exposes one (output and visual nodes). */
   analyser(id: string): AnalyserNode | null {
     return this.rts.get(id)?.analyserNode ?? null;
+  }
+
+  /** Separate left/right analysers for level and phase visual nodes. */
+  analyserPair(id: string): [AnalyserNode, AnalyserNode] | null {
+    return this.rts.get(id)?.analyserPair ?? null;
   }
 }
 

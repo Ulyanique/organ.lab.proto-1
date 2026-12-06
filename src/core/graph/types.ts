@@ -19,10 +19,12 @@ export type NodeType =
   | "spectrum"
   | "spectrogram"
   | "wave"
+  | "level"
+  | "phase"
   | "output";
 
 /** Purely visual node kinds (analyser taps; the signal passes through). */
-export type VisualKind = "spectrum" | "spectrogram" | "wave";
+export type VisualKind = "spectrum" | "spectrogram" | "wave" | "level" | "phase";
 
 export type ParamValue = number | string;
 export type Params = Record<string, ParamValue>;

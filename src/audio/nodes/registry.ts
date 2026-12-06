@@ -40,6 +40,8 @@ export function createRuntimeNode(eng: EnginePort, node: GNode): RuntimeNode {
     case "spectrum":
     case "spectrogram":
     case "wave":
+    case "level":
+    case "phase":
       return new VisualRuntimeNode(eng, node);
     case "output":
       return new OutputRuntimeNode(eng, node);

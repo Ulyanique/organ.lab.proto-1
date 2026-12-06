@@ -140,6 +140,13 @@ export class FakeConvolverNode extends FakeNode {
 
 export class FakeAnalyserNode extends FakeNode {
   fftSize = 0;
+  smoothingTimeConstant = 0;
+  get frequencyBinCount(): number {
+    return this.fftSize / 2;
+  }
+  getByteFrequencyData(array: Uint8Array): void {
+    array.fill(0);
+  }
   getByteTimeDomainData(array: Uint8Array): void {
     array.fill(128);
   }

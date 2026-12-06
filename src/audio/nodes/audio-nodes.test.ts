@@ -60,6 +60,26 @@ describe("ReverbRuntimeNode", () => {
     expect(rt.convolver.buffer?.length).toBe(2 * eng.fakeCtx.sampleRate);
     rt.dispose();
   });
+
+  it("algo mode runs a feedback-delay hall and disconnects convolution", () => {
+    const eng = makeStubEngine();
+    const node = createNode("reverb", 0, 0, "r");
+    node.params = { ...node.params, mode: "algo", decay: 8, damp: 0.25 };
+    const rt = new ReverbRuntimeNode(eng, node);
+    expect(rt.mode).toBe("algo");
+    expect(rt.convolver.buffer).toBeNull();
+    expect(rt.algoDelays).toHaveLength(4);
+    expect(rt.algoFeedback.map((g) => g.gain.value)).toContainEqual(
+      expect.closeTo(0.648, 3),
+    );
+    expect((rt.inp as unknown as FakeNode).connections).toContain(rt.algoIn);
+    expect((rt.inp as unknown as FakeNode).connections).not.toContain(rt.convIn);
+    rt.update({ ...node.params, mode: "conv" });
+    expect(rt.mode).toBe("conv");
+    expect((rt.inp as unknown as FakeNode).connections).toContain(rt.convIn);
+    expect((rt.inp as unknown as FakeNode).connections).not.toContain(rt.algoIn);
+    rt.dispose();
+  });
 });
 
 describe("OutputRuntimeNode", () => {
@@ -117,5 +137,21 @@ describe("VisualRuntimeNode", () => {
     rt.update({ smoothing: 0.3 });
     expect(rt.analyserNode.smoothingTimeConstant).toBeCloseTo(0.3);
     rt.dispose();
+  });
+
+  it("level and phase expose separate left/right analysers", () => {
+    const eng = makeStubEngine();
+    for (const type of ["level", "phase"] as const) {
+      const rt = new VisualRuntimeNode(eng, createNode(type, 0, 0, `v-${type}`));
+      expect(rt.analyserPair).toHaveLength(2);
+      expect(rt.analyserPair?.[0]).not.toBe(rt.analyserPair?.[1]);
+      expect(rt.analyserPair?.[0].fftSize).toBe(1024);
+      expect(rt.audioIn).toBe(rt.inp);
+      expect(rt.audioOut).toBe(rt.out);
+      rt.dispose();
+    }
+    const wave = new VisualRuntimeNode(eng, createNode("wave", 0, 0, "v-wave"));
+    expect(wave.analyserPair).toBeUndefined();
+    wave.dispose();
   });
 });

@@ -100,6 +100,18 @@ describe("Engine.sync", () => {
     engine.stop();
   });
 
+  it("exposes stereo analyser pairs for level and phase nodes", async () => {
+    const { engine } = makeEngine();
+    const level = createNode("level", 0, 0, "lvl");
+    await engine.start();
+    engine.sync([level], []);
+    const pair = engine.analyserPair("lvl");
+    expect(pair).toHaveLength(2);
+    expect(pair?.[0]).not.toBe(pair?.[1]);
+    expect(engine.analyserPair("missing")).toBeNull();
+    engine.stop();
+  });
+
   it("propagates parameter changes to the runtime node", async () => {
     const { engine, fake } = makeEngine();
     const node = createNode("output", 0, 0, "out");

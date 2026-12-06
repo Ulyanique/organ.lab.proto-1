@@ -51,6 +51,8 @@ export function VisualCanvas({ id, kind, running, gain = 1, large = false }: Pro
     let frame = 0;
     const freq = new Uint8Array(1024);
     const time = new Uint8Array(2048);
+    const timeR = new Uint8Array(2048);
+    const peakHold = [0, 0];
 
     const draw = () => {
       raf = requestAnimationFrame(draw);
@@ -91,6 +93,90 @@ export function VisualCanvas({ id, kind, running, gain = 1, large = false }: Pro
           else g.lineTo(x, y);
         }
         g.stroke();
+        return;
+      }
+
+      if (kind === "level" || kind === "phase") {
+        const pair = running ? engine.analyserPair(id) : null;
+        const left = pair?.[0] ?? analyser;
+        const right = pair?.[1] ?? analyser;
+        g.clearRect(0, 0, W, H);
+        g.strokeStyle = "#1f1f1f";
+        g.lineWidth = 1;
+        if (!left || !right) {
+          g.beginPath();
+          g.moveTo(0, H / 2 + 0.5);
+          g.lineTo(W, H / 2 + 0.5);
+          g.stroke();
+          return;
+        }
+        left.getByteTimeDomainData(time);
+        right.getByteTimeDomainData(timeR);
+        const count = Math.min(
+          left.fftSize || time.length,
+          right.fftSize || timeR.length,
+          time.length,
+          timeR.length,
+        );
+
+        if (kind === "level") {
+          // Two RMS bars with a decaying peak marker (L over R).
+          const rows = [time, timeR];
+          for (let ch = 0; ch < 2; ch++) {
+            const data = rows[ch] as Uint8Array;
+            let sum = 0;
+            let peak = 0;
+            for (let i = 0; i < count; i++) {
+              const v = ((data[i] ?? 128) - 128) / 128;
+              sum += v * v;
+              peak = Math.max(peak, Math.abs(v));
+            }
+            const rms = Math.min(1, Math.sqrt(sum / Math.max(1, count)) * gain * 2.4);
+            peak = Math.min(1, peak * gain);
+            peakHold[ch] = Math.max(peak, (peakHold[ch] ?? 0) * 0.985);
+            const y = H * (0.22 + ch * 0.38);
+            const bh = Math.max(2, H * 0.18);
+            g.fillStyle = "#1a1a1a";
+            g.fillRect(0, y, W, bh);
+            g.fillStyle = peak >= 0.98 ? "#e0645a" : "#d8d8d8";
+            g.fillRect(0, y, rms * W, bh);
+            g.fillRect(Math.min(W - 1, (peakHold[ch] ?? 0) * W), y, 1, bh);
+          }
+          return;
+        }
+
+        // Phase: a small vectorscope plus the correlation coefficient.
+        let sumL = 0;
+        let sumR = 0;
+        let sumLR = 0;
+        g.fillStyle = "#d8d8d8";
+        const cx = W / 2;
+        const cy = H * 0.42;
+        const radius = Math.min(W, H) * 0.36;
+        g.strokeStyle = "#242424";
+        g.beginPath();
+        g.moveTo(cx - radius, cy + 0.5);
+        g.lineTo(cx + radius, cy + 0.5);
+        g.moveTo(cx + 0.5, cy - radius);
+        g.lineTo(cx + 0.5, cy + radius);
+        g.stroke();
+        for (let i = 0; i < count; i += 4) {
+          const l = ((time[i] ?? 128) - 128) / 128;
+          const r = ((timeR[i] ?? 128) - 128) / 128;
+          sumL += l * l;
+          sumR += r * r;
+          sumLR += l * r;
+          const x = cx + ((r - l) / 2) * gain * radius * 1.8;
+          const y = cy - ((l + r) / 2) * gain * radius * 1.8;
+          g.fillRect(x, y, Math.max(1, dpr), Math.max(1, dpr));
+        }
+        const denom = Math.sqrt(sumL * sumR);
+        const corr = denom > 0 ? Math.max(-1, Math.min(1, sumLR / denom)) : 0;
+        const barY = H - Math.max(3, Math.round(H * 0.12));
+        g.fillStyle = "#1a1a1a";
+        g.fillRect(0, barY, W, 2);
+        g.fillStyle = corr < -0.25 ? "#e0645a" : "#d8d8d8";
+        g.fillRect(cx + corr * (W / 2 - 1), barY - 1, 2, 4);
         return;
       }
 

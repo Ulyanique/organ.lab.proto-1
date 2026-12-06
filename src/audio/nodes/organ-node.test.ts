@@ -10,16 +10,23 @@ import {
   MAX_VOICES,
   nextAutoQualityTier,
   OrganRuntimeNode,
+  partialOnsetS,
   pipeJitterCents,
+  pipeSpeechProfile,
+  pipeSpeechScoopCents,
+  pipeSpeechTauS,
   QUALITY_PRESETS,
   REGISTRATION_RANKS,
   REGISTRATIONS,
   releaseTauS,
   speechScoopCents,
   speechTauS,
+  transientOvershoot,
   velocityAttack,
   velocityTilt,
   windDemandFactor,
+  windDemandForVoice,
+  windPressureSagCents,
   windSagCents,
 } from "./organ-node";
 
@@ -347,19 +354,22 @@ describe("OrganRuntimeNode audio-thread diet (release 14)", () => {
     const rt = new OrganRuntimeNode(eng, node);
     const before = eng.fakeCtx.gains.length;
     rt.receive({ midi: 69, dur: 0.3, vel: 1 }, 0);
-    // Partial gains carry 5 automation events; in every one the hold
-    // must sit at or after the attack ramp's end, at the ramp's value —
-    // an earlier hold at full peak would jump the gain mid-ramp (click).
+    // Partial gains carry at least 5 automation events; whenever a hard
+    // hold is pinned, it must sit at or after the attack ramp's end and
+    // never above the ramp's value — an earlier hold at full peak would
+    // jump the gain mid-ramp (click). Blooming partials (release 19)
+    // settle by target instead and pin no hard hold at all.
     const partials = eng.fakeCtx.gains
       .slice(before)
       .filter((g) => g.gain.events.length >= 5);
     expect(partials.length).toBeGreaterThan(0);
     for (const g of partials) {
-      const [, ramp, hold] = g.gain.events;
+      const [, ramp] = g.gain.events;
       expect(ramp?.method).toBe("linearRampToValueAtTime");
-      expect(hold?.method).toBe("setValueAtTime");
-      expect(hold?.time).toBeGreaterThanOrEqual((ramp?.time ?? 0) - 1e-9);
-      expect(hold?.value).toBeCloseTo(ramp?.value ?? 0);
+      const hold = g.gain.events.find((e, i) => i > 1 && e.method === "setValueAtTime");
+      if (!hold) continue;
+      expect(hold.time).toBeGreaterThanOrEqual((ramp?.time ?? 0) - 1e-9);
+      expect(hold.value).toBeLessThanOrEqual((ramp?.value ?? 0) + 1e-9);
     }
   });
 
@@ -788,5 +798,108 @@ describe("OrganRuntimeNode voice teardown (release 17)", () => {
       methods.filter((m) => m === "cancelScheduledValues").length,
     ).toBeGreaterThanOrEqual(2);
     expect(methods.at(-1)).toBe("setTargetAtTime");
+  });
+});
+
+describe("OrganRuntimeNode live pipe speech and wind state (release 19)", () => {
+  it("registration families speak differently", () => {
+    expect(pipeSpeechTauS(110, "reed", 0.8)).toBeGreaterThan(
+      pipeSpeechTauS(110, "principal", 0.8),
+    );
+    expect(pipeSpeechTauS(110, "bourdon", 0.8)).toBeGreaterThan(
+      pipeSpeechTauS(110, "flute", 0.8),
+    );
+    expect(pipeSpeechProfile("bourdon").chiffRatio).toBeLessThan(
+      pipeSpeechProfile("principal").chiffRatio,
+    );
+    expect(pipeSpeechProfile("mixture").chiffRatio).toBeGreaterThan(
+      pipeSpeechProfile("diapason").chiffRatio,
+    );
+    expect(transientOvershoot(4, "reed")).toBeGreaterThan(
+      transientOvershoot(4, "bourdon"),
+    );
+    expect(transientOvershoot(0.5, "principal")).toBeLessThan(
+      transientOvershoot(4, "principal"),
+    );
+  });
+
+  it("hard keys speak faster; low pressure speaks slower and flatter", () => {
+    expect(pipeSpeechTauS(110, "diapason", 1)).toBeLessThan(
+      pipeSpeechTauS(110, "diapason", 0.2),
+    );
+    expect(pipeSpeechTauS(110, "diapason", 0.8, 0.7)).toBeGreaterThan(
+      pipeSpeechTauS(110, "diapason", 0.8, 1),
+    );
+    expect(pipeSpeechScoopCents(110, "diapason", 0.7)).toBeGreaterThan(
+      pipeSpeechScoopCents(110, "diapason", 1),
+    );
+    expect(windPressureSagCents(0.8)).toBeCloseTo(11);
+    expect(windPressureSagCents(1)).toBe(0);
+  });
+
+  it("a nominal fast attack cannot outrun a large pipe", () => {
+    const low = partialOnsetS(0.02, 65, 1, "diapason", 1, 1);
+    const high = partialOnsetS(0.02, 1046, 1, "diapason", 1, 1);
+    expect(low).toBeGreaterThan(0.18);
+    expect(high).toBeLessThan(low);
+    // A slow musical swell remains exactly the user's swell.
+    expect(partialOnsetS(2.5, 440, 1, "diapason", 1, 1)).toBeCloseTo(2.5);
+  });
+
+  it("large and pedal pipes consume more shared wind", () => {
+    expect(windDemandForVoice(36, "diapason", false, 0.8)).toBeGreaterThan(
+      windDemandForVoice(84, "diapason", false, 0.8),
+    );
+    expect(windDemandForVoice(48, "diapason", true, 0.8)).toBeGreaterThan(
+      windDemandForVoice(48, "diapason", false, 0.8),
+    );
+    expect(windDemandForVoice(60, "tutti", false, 0.8)).toBeGreaterThan(
+      windDemandForVoice(60, "flute", false, 0.8),
+    );
+  });
+
+  it("wind pressure dips under a chord and recovers after it closes", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, wind: 1 };
+    const rt = new OrganRuntimeNode(eng, node);
+    const beforeOsc = eng.fakeCtx.oscillators.length;
+    for (const m of [36, 41, 45, 48, 52, 55, 57, 60, 62, 64, 65, 67]) {
+      rt.receive({ midi: m, dur: 5, vel: 0.9 }, 0);
+    }
+    expect(rt.windDemandUnits).toBeGreaterThan(10);
+    expect(rt.windPressure).toBeLessThan(0.92);
+    for (const o of eng.fakeCtx.oscillators.slice(beforeOsc)) o.onended?.();
+    expect(rt.windDemandUnits).toBe(0);
+    rt.advanceWind(4);
+    expect(rt.windPressure).toBeGreaterThan(0.95);
+  });
+
+  it("upper partials bloom briefly, then settle to their steady level", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = {
+      ...node.params,
+      reg: "principal",
+      chorus: 0,
+      attack: 0.05,
+      release: 4,
+    };
+    const rt = new OrganRuntimeNode(eng, node);
+    const before = eng.fakeCtx.gains.length;
+    rt.receive({ midi: 69, dur: 3, vel: 1 }, 0);
+    const blooming = eng.fakeCtx.gains.slice(before).filter((g) => {
+      const linear = g.gain.events.findIndex(
+        (e) => e.method === "linearRampToValueAtTime",
+      );
+      const settle = g.gain.events[linear + 1];
+      return (
+        linear >= 0 &&
+        settle?.method === "setTargetAtTime" &&
+        settle.value > 0 &&
+        settle.value < (g.gain.events[linear]?.value ?? 0)
+      );
+    });
+    expect(blooming.length).toBeGreaterThan(0);
   });
 });

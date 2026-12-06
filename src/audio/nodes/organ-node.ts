@@ -252,6 +252,237 @@ export function speechTauS(f0: number): number {
 }
 
 /**
+ * Family speech profile (release 19). A registration is not one generic
+ * flue pipe: flutes speak rounder and darker, principals produce a clear
+ * edge-tone transient, stopped bourdon pipes are slower and darker, and
+ * reeds need time for the tongue to settle. These dimensionless factors
+ * scale the size/velocity/pressure speech model below; they deliberately
+ * do not add audio nodes.
+ */
+export interface PipeSpeechProfile {
+  /** Speech/settle time multiplier. */
+  tauScale: number;
+  /** Pitch scoop multiplier. */
+  scoopScale: number;
+  /** Short-lived upper-partial bloom before the steady level (0–1). */
+  transient: number;
+  /** Short chiff band, as a multiple of f0. */
+  chiffRatio: number;
+  /** Longer breath band, as a multiple of f0. */
+  breathRatio: number;
+  chiffQ: number;
+  breathQ: number;
+  /** Chiff decay multiplier. */
+  chiffDecay: number;
+  /** Chiff level multiplier. */
+  chiffGain: number;
+}
+
+const PIPE_SPEECH_PROFILES: Record<string, PipeSpeechProfile> = {
+  principal: {
+    tauScale: 0.92,
+    scoopScale: 1,
+    transient: 0.16,
+    chiffRatio: 2.6,
+    breathRatio: 1.8,
+    chiffQ: 2.8,
+    breathQ: 1.4,
+    chiffDecay: 0.85,
+    chiffGain: 1,
+  },
+  diapason: {
+    tauScale: 1,
+    scoopScale: 1,
+    transient: 0.14,
+    chiffRatio: 2.2,
+    breathRatio: 1.6,
+    chiffQ: 2.4,
+    breathQ: 1.2,
+    chiffDecay: 1,
+    chiffGain: 0.95,
+  },
+  bourdon: {
+    tauScale: 1.35,
+    scoopScale: 1.15,
+    transient: 0.05,
+    chiffRatio: 1.3,
+    breathRatio: 1.02,
+    chiffQ: 1.15,
+    breathQ: 0.9,
+    chiffDecay: 1.5,
+    chiffGain: 0.8,
+  },
+  flute: {
+    tauScale: 1.18,
+    scoopScale: 0.82,
+    transient: 0.07,
+    chiffRatio: 1.75,
+    breathRatio: 1.32,
+    chiffQ: 1.5,
+    breathQ: 1,
+    chiffDecay: 1.25,
+    chiffGain: 0.72,
+  },
+  reed: {
+    tauScale: 1.5,
+    scoopScale: 1.22,
+    transient: 0.3,
+    chiffRatio: 3.05,
+    breathRatio: 1.95,
+    chiffQ: 2.1,
+    breathQ: 1.1,
+    chiffDecay: 1.1,
+    chiffGain: 1.08,
+  },
+  plenum: {
+    tauScale: 0.96,
+    scoopScale: 1.05,
+    transient: 0.2,
+    chiffRatio: 2.7,
+    breathRatio: 1.75,
+    chiffQ: 2.6,
+    breathQ: 1.3,
+    chiffDecay: 0.9,
+    chiffGain: 1.02,
+  },
+  mixture: {
+    tauScale: 0.86,
+    scoopScale: 0.92,
+    transient: 0.24,
+    chiffRatio: 3.2,
+    breathRatio: 2,
+    chiffQ: 3,
+    breathQ: 1.4,
+    chiffDecay: 0.78,
+    chiffGain: 1,
+  },
+  tutti: {
+    tauScale: 1.08,
+    scoopScale: 1.08,
+    transient: 0.22,
+    chiffRatio: 2.8,
+    breathRatio: 1.8,
+    chiffQ: 2.4,
+    breathQ: 1.2,
+    chiffDecay: 1.05,
+    chiffGain: 1.05,
+  },
+};
+
+export function pipeSpeechProfile(reg: string | undefined): PipeSpeechProfile {
+  return (
+    PIPE_SPEECH_PROFILES[reg ?? ""] ??
+    (PIPE_SPEECH_PROFILES.diapason as PipeSpeechProfile)
+  );
+}
+
+function clampPressure(pressure: number): number {
+  return Math.min(1, Math.max(0.65, Number.isFinite(pressure) ? pressure : 1));
+}
+
+/**
+ * Speech time for one pipe/partial. Pipe size still dominates through
+ * `speechTauS`; registration family, a harder key (faster) and low wind
+ * pressure (slower) scale it. This is the physical onset underneath the
+ * user-facing АТАКА swell, not a replacement for it.
+ */
+export function pipeSpeechTauS(
+  freqHz: number,
+  reg: string | undefined,
+  vel = 0.8,
+  pressure = 1,
+): number {
+  const v = Math.min(1, Math.max(0, vel));
+  const p = clampPressure(pressure);
+  return (
+    speechTauS(freqHz) *
+    pipeSpeechProfile(reg).tauScale *
+    (1.16 - 0.38 * v) *
+    (1 + (1 - p) * 0.55)
+  );
+}
+
+export function pipeSpeechScoopCents(
+  freqHz: number,
+  reg: string | undefined,
+  pressure = 1,
+): number {
+  const p = clampPressure(pressure);
+  return (
+    speechScoopCents(freqHz) * pipeSpeechProfile(reg).scoopScale * (0.9 + (1 - p) * 0.5)
+  );
+}
+
+/**
+ * Effective amplitude onset of one partial: the user's attack shape, but
+ * never faster than the pipe can physically speak. Slow АТАКА values are
+ * unchanged; a nominal 20 ms attack on a 16′ pipe becomes a real onset.
+ */
+export function partialOnsetS(
+  attackS: number,
+  partialFreqHz: number,
+  ratio: number,
+  reg: string | undefined,
+  vel = 0.8,
+  pressure = 1,
+): number {
+  const user = attackS * (1 + 0.15 * Math.log2(Math.max(0.25, ratio)));
+  const physical = Math.min(
+    0.6,
+    Math.max(0.025, pipeSpeechTauS(partialFreqHz, reg, vel, pressure) * 1.5),
+  );
+  return Math.max(user, physical);
+}
+
+/** Upper partials bloom briefly; the fundamental and sub-octaves barely do. */
+export function transientOvershoot(ratio: number, reg: string | undefined): number {
+  const weight = ratio <= 0.5 ? 0.2 : ratio <= 1 ? 0.45 : ratio <= 2 ? 0.7 : 1;
+  return pipeSpeechProfile(reg).transient * weight;
+}
+
+/**
+ * Air use of one voice in shared wind-demand units. Large pipes dominate:
+ * demand falls with pitch, grows a little with velocity and registration
+ * mass, and a real pedal rank is a separate large consumer.
+ */
+export function windDemandForVoice(
+  midi: number,
+  reg: string | undefined,
+  pedalRank = false,
+  vel = 0.8,
+): number {
+  const f0 = midiToFrequency(midi);
+  const size = Math.min(2.4, Math.max(0.35, 130 / Math.max(35, f0)));
+  const family =
+    reg === "flute"
+      ? 0.85
+      : reg === "bourdon"
+        ? 1.1
+        : reg === "reed"
+          ? 1.2
+          : reg === "plenum"
+            ? 1.2
+            : reg === "mixture"
+              ? 1.15
+              : reg === "tutti"
+                ? 1.3
+                : 1;
+  const v = Math.min(1, Math.max(0, vel));
+  return Math.min(
+    3,
+    Math.max(
+      0.45,
+      (0.55 + 0.55 * size) * family * (0.9 + 0.2 * v) + (pedalRank ? 0.65 : 0),
+    ),
+  );
+}
+
+/** Pitch sag implied by the wind-state pressure (1 = full pressure). */
+export function windPressureSagCents(pressure: number): number {
+  return (1 - clampPressure(pressure)) * 55;
+}
+
+/**
  * Frequency-dependent release: upper partials die faster than the
  * fundamental (a real pipe's high modes radiate away first; the 16′
  * lingers). Tau per partial from the release param; the slowest
@@ -317,6 +548,8 @@ export interface VoiceRec {
   bellowsTaps: GainNode[];
   cost: number;
   started: number;
+  /** Shared-wind demand units to return when this voice ends. */
+  windDemand: number;
   stolen: boolean;
   /** Cleanup already ran (end-of-life or dispose): onended must not repeat it. */
   released: boolean;
@@ -357,6 +590,11 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   active = 0;
   oscLoad = 0;
   voices: VoiceRec[] = [];
+  /** Stateful wind-chest pressure, 1 = fully recovered (release 19). */
+  windPressure = 1;
+  /** Sum of the demand units of all currently open voices. */
+  windDemandUnits = 0;
+  private windLastT = 0;
   /** Current КАЧЕСТВО=АВТО step; changed only by the engine's 1 s check. */
   autoTier: QualityTier = "std";
   private autoCalmEvaluations = 0;
@@ -515,11 +753,39 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     this.roomGain.gain.setTargetAtTime(num(params, "room") * 0.5, t, 0.05);
   }
 
+  /**
+   * Advance the shared wind-chest state to `toT`. This is a lazy,
+   * event-driven reservoir model — updated on note on/off, never by a
+   * timer or an audio-rate node. Demand lowers the equilibrium pressure;
+   * pressure falls faster than it recovers, as a real chest does when a
+   * large chord opens and then the bellows catch up.
+   */
+  advanceWind(toT: number): number {
+    if (!Number.isFinite(toT)) return this.windPressure;
+    if (this.windLastT === 0) {
+      this.windLastT = toT;
+      return this.windPressure;
+    }
+    if (toT <= this.windLastT) return this.windPressure;
+    const dt = Math.min(3, toT - this.windLastT);
+    const equilibrium = 1 - Math.min(0.28, Math.max(0, this.windDemandUnits) * 0.016);
+    const tau = equilibrium < this.windPressure ? 0.45 : 0.95;
+    this.windPressure += (equilibrium - this.windPressure) * (1 - Math.exp(-dt / tau));
+    this.windPressure = Math.min(1, Math.max(0.68, this.windPressure));
+    this.windLastT = toT;
+    return this.windPressure;
+  }
+
   /** Wind noise follows the wind param and how many pipes are open. */
   updateWind(): void {
     if (!this.windGain || !this.windLfoGain) return;
     const t = this.ctx.currentTime;
-    const base = num(this.params, "wind") * WIND_GAIN * windDemandFactor(this.active);
+    this.advanceWind(t);
+    const base =
+      num(this.params, "wind") *
+      WIND_GAIN *
+      windDemandFactor(this.active) *
+      (1 + (1 - this.windPressure) * 1.1);
     // Prune before re-targeting (release 17): updateWind runs on every
     // note on/off, and an uncancelled setTargetAtTime chain would grow
     // the automation timeline for hours. Freezing the current value and
@@ -628,7 +894,23 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const start = Math.max(t, c.currentTime + 0.01);
     const atk = velocityAttack(Math.max(0.02, num(p, "attack")), ev.vel);
     const rel = Math.max(0.1, num(p, "release"));
-    const amp = VOICE_AMP * ev.vel;
+    // Open this pipe in the shared wind state before sampling pressure:
+    // advance with the old load, add this pipe's demand, then take the
+    // immediate partial dip toward the new equilibrium. Later pipes in
+    // the same chord therefore speak from slightly lower pressure.
+    this.advanceWind(start);
+    const windDemand = windDemandForVoice(
+      ev.midi,
+      p.reg as string,
+      pedal > 0.01 && ev.midi <= PEDAL_MAX_MIDI,
+      ev.vel,
+    );
+    this.windDemandUnits += windDemand;
+    const windEquilibrium = 1 - Math.min(0.28, Math.max(0, this.windDemandUnits) * 0.016);
+    this.windPressure += (windEquilibrium - this.windPressure) * 0.32;
+    this.windPressure = Math.min(1, Math.max(0.68, this.windPressure));
+    const pressure = this.windPressure;
+    const amp = VOICE_AMP * ev.vel * (0.9 + 0.1 * pressure);
     const end = start + Math.max(ev.dur, atk + 0.1);
     // Oscillators stop after the slowest partial (the lowest one) has
     // decayed ~3.8 tau and a terminal fade has taken it to silence —
@@ -653,9 +935,10 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
 
     // Pipe position across the case: low notes left, high notes right,
     // scaled by the width control (0 = mono centre).
-    // Pressure sag from the pipes already open: pitch starts a few cents
-    // flat and recovers as the bellows catch up (setTargetAtTime below).
-    const sag = windSagCents(this.active);
+    // Pressure sag now comes from the stateful wind chest above: pitch
+    // starts flat by an amount set by the actual pressure when this pipe
+    // opens and recovers as its speech settles (setTargetAtTime below).
+    const sag = windPressureSagCents(pressure);
 
     const voicePanValue =
       Math.max(-0.5, Math.min(0.5, ((ev.midi - 60) / 24) * 0.5)) * width;
@@ -728,9 +1011,20 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     for (let pi = 0; pi < partials.length; pi++) {
       const partial = partials[pi] as (typeof partials)[number];
       const pg = c.createGain();
-      // Upper partials bloom a touch later than the fundamental.
-      const atkI = atk * (1 + 0.15 * Math.log2(partial.ratio));
-      const peak = amp * partial.gain * airDamping(f0 * partial.ratio);
+      const partialFreq = f0 * partial.ratio;
+      const speechTauP = pipeSpeechTauS(partialFreq, p.reg as string, ev.vel, pressure);
+      // The user's АТАКА remains the musical swell, but a partial cannot
+      // sound faster than its pipe speaks (release 19): large pipes get
+      // a real onset even when the nominal attack is 20 ms.
+      const atkI = partialOnsetS(
+        atk,
+        partialFreq,
+        partial.ratio,
+        p.reg as string,
+        ev.vel,
+        pressure,
+      );
+      const peak = amp * partial.gain * airDamping(partialFreq);
       // This partial's own tail (release 17): it stops after its own
       // 3.8 tau + terminal fade instead of waiting for the slowest
       // partial — upper partials used to render seconds of inaudible
@@ -749,9 +1043,25 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       const holdAt = Math.min(Math.max(end, atkEnd), fadeP);
       const rampEnd = Math.min(atkEnd, holdAt);
       const rampPeak = peak * Math.min(1, (rampEnd - start) / atkI);
+      // Edge-tone bloom: upper partials crest briefly, then settle to
+      // their steady level while the pipe speech stabilises. Only when
+      // the note actually holds long enough — a clipped ramp must never
+      // jump (release 15's rule still wins).
+      const overshoot = transientOvershoot(partial.ratio, p.reg as string);
+      const settleTau = Math.min(0.16, Math.max(0.015, speechTauP * 0.45));
+      const canBloom =
+        overshoot > 0.01 && rampPeak > 0 && holdAt - rampEnd > settleTau * 1.5;
       pg.gain.setValueAtTime(0, start);
-      pg.gain.linearRampToValueAtTime(rampPeak, rampEnd);
-      pg.gain.setValueAtTime(rampPeak, holdAt);
+      if (canBloom) {
+        pg.gain.linearRampToValueAtTime(rampPeak * (1 + overshoot), rampEnd);
+        pg.gain.setTargetAtTime(rampPeak, rampEnd, settleTau);
+      } else {
+        pg.gain.linearRampToValueAtTime(rampPeak, rampEnd);
+      }
+      // Without bloom, pin the exact steady value; with bloom, the
+      // settle target is already converging there and a hard setValue
+      // could introduce the tiny jump this envelope exists to avoid.
+      if (!canBloom) pg.gain.setValueAtTime(rampPeak, holdAt);
       pg.gain.setTargetAtTime(0, holdAt, tauP);
       // Terminal fade: from −31 dB-ish to silence before the stop.
       pg.gain.setTargetAtTime(0, fadeP, 0.05);
@@ -763,10 +1073,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       const jitter = pipeJitterCents(partial.ratio, this.eng.rng());
       const startAt = start + this.eng.rng() * 0.0025;
       // Speech: each pipe (partial) scoops up to pitch from below, big
-      // pipes slower; wind sag (release 6) adds on top of the scoop.
-      const partialFreq = f0 * partial.ratio;
-      const scoop = speechScoopCents(partialFreq);
-      const tau = Math.max(speechTauS(partialFreq), sag > 0.5 ? 0.35 : 0);
+      // pipes slower; low wind pressure deepens and lengthens the scoop.
+      const scoop = pipeSpeechScoopCents(partialFreq, p.reg as string, pressure);
+      const tau = Math.max(speechTauP, sag > 0.5 ? 0.18 + (1 - pressure) * 0.22 : 0);
       const osc = c.createOscillator();
       osc.frequency.value = partialFreq;
       osc.detune.value = jitter;
@@ -783,8 +1092,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           const copyPeak = peak * copyGain;
           const copyRampPeak = copyPeak * Math.min(1, (rampEnd - start) / atkI);
           cg.gain.setValueAtTime(0, start);
-          cg.gain.linearRampToValueAtTime(copyRampPeak, rampEnd);
-          cg.gain.setValueAtTime(copyRampPeak, holdAt);
+          if (canBloom) {
+            cg.gain.linearRampToValueAtTime(copyRampPeak * (1 + overshoot), rampEnd);
+            cg.gain.setTargetAtTime(copyRampPeak, rampEnd, settleTau);
+          } else {
+            cg.gain.linearRampToValueAtTime(copyRampPeak, rampEnd);
+          }
+          if (!canBloom) cg.gain.setValueAtTime(copyRampPeak, holdAt);
           cg.gain.setTargetAtTime(0, holdAt, tauP);
           cg.gain.setTargetAtTime(0, fadeP, 0.05);
           const pan = c.createStereoPanner();
@@ -811,6 +1125,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       bellowsTaps: [slowDepthLow, slowDepthHigh],
       cost: oscillators.length,
       started: start,
+      windDemand,
       stolen: false,
       released: false,
     };
@@ -828,6 +1143,11 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           if (!rec.stolen) this.oscLoad -= rec.cost;
           const ix = this.voices.indexOf(rec);
           if (ix >= 0) this.voices.splice(ix, 1);
+          // Return this pipe's air to the shared chest; pressure then
+          // recovers toward equilibrium on the next event (release 19).
+          this.advanceWind(this.ctx.currentTime);
+          this.windDemandUnits = Math.max(0, this.windDemandUnits - rec.windDemand);
+          if (this.windDemandUnits < 1e-9) this.windDemandUnits = 0;
           this.updateWind();
           this.teardownVoice(rec);
         }
@@ -845,32 +1165,50 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       const src = c.createBufferSource();
       src.buffer = noise;
       const f0Hz = midiToFrequency(ev.midi);
+      // Chiff follows the pipe, not one fixed recipe (release 19): its
+      // bands, sharpness, length and strength come from the registration
+      // family, while low pressure darkens and stretches it and a harder
+      // key drives more air across the labium (or reed tongue).
+      const profile = pipeSpeechProfile(p.reg as string);
+      const speechTau = pipeSpeechTauS(f0Hz, p.reg as string, ev.vel, pressure);
+      const pressureDarken = 0.88 + 0.12 * pressure;
+      const velocityDrive = 0.75 + 0.45 * Math.min(1, Math.max(0, ev.vel));
+      const chiffLevel =
+        chiff * ev.vel * profile.chiffGain * velocityDrive * (0.9 + (1 - pressure) * 0.5);
       // Short chiff click at the edge tone…
       const bp = c.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.value = Math.min(9000, f0Hz * 2);
-      bp.Q.value = 3;
+      bp.frequency.value = Math.min(
+        10500,
+        f0Hz * profile.chiffRatio * pressureDarken * (0.94 + 0.1 * ev.vel),
+      );
+      bp.Q.value = profile.chiffQ;
       const cg = c.createGain();
       cg.gain.setValueAtTime(0, start);
-      cg.gain.linearRampToValueAtTime(chiff * 0.35 * ev.vel, start + Math.min(0.03, atk));
-      cg.gain.setTargetAtTime(0, start + 0.03, 0.08);
+      cg.gain.linearRampToValueAtTime(chiffLevel * 0.35, start + Math.min(0.03, atk));
+      cg.gain.setTargetAtTime(
+        0,
+        start + 0.03,
+        Math.min(0.2, Math.max(0.02, speechTau * profile.chiffDecay * 0.35)),
+      );
       // …and a longer breath that lasts as long as the pipe's speech
       // (big pipes breathe longer), lower and darker than the click.
       const bp2 = c.createBiquadFilter();
       bp2.type = "bandpass";
-      bp2.frequency.value = Math.min(7000, f0Hz * 1.5);
-      bp2.Q.value = 1.1;
+      bp2.frequency.value = Math.min(8500, f0Hz * profile.breathRatio * pressureDarken);
+      bp2.Q.value = profile.breathQ;
       const cg2 = c.createGain();
       cg2.gain.setValueAtTime(0, start);
-      cg2.gain.linearRampToValueAtTime(
-        chiff * 0.16 * ev.vel,
-        start + Math.min(0.05, atk),
+      cg2.gain.linearRampToValueAtTime(chiffLevel * 0.16, start + Math.min(0.05, atk));
+      cg2.gain.setTargetAtTime(
+        0,
+        start + 0.04,
+        speechTau * profile.chiffDecay * (1 + (1 - pressure) * 0.35),
       );
-      cg2.gain.setTargetAtTime(0, start + 0.04, speechTauS(f0Hz) * 1.6);
       src.connect(bp).connect(cg).connect(this.bus);
       src.connect(bp2).connect(cg2).connect(this.bus);
       src.start(start, this.eng.rng() * 0.5);
-      src.stop(start + Math.max(0.9, speechTauS(f0Hz) * 8));
+      src.stop(start + Math.max(0.75, speechTau * profile.chiffDecay * 7));
       src.onended = () => {
         src.disconnect();
         bp.disconnect();
@@ -940,6 +1278,9 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     this.voices = [];
     this.active = 0;
     this.oscLoad = 0;
+    this.windDemandUnits = 0;
+    this.windPressure = 1;
+    this.windLastT = now;
     this.shutdown(now);
     super.dispose();
   }

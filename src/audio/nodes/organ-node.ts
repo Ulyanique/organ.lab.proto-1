@@ -80,7 +80,21 @@ export const MAX_VOICES = 36;
 export const MAX_OSCILLATORS = 512;
 
 /** Celeste copies per voice go to the strongest partials only. */
-export const MAX_CELESTE_COPIES = 6;
+export const MAX_CELESTE_COPIES = 4;
+
+/**
+ * Release tail (release 14, click diet): a partial's exponential decay is
+ * followed until ~4.2 of the slowest tau, then a short terminal fade
+ * (0.3 s, tau 0.05) brings it the rest of the way to silence and the
+ * oscillators stop. Waiting for 5.5 tau instead kept every voice's full
+ * oscillator set rendering ~25 % longer at levels below −36 dB — pure
+ * audio-thread cost, and cost overruns are clicks on modest hardware.
+ */
+export const RELEASE_TAIL_TAU = 4.2;
+export const TERMINAL_FADE_S = 0.3;
+/** Forte waveshaper exists only where it is audible (release 10 probe:
+ * generated harmonics below vel 0.5 sit under −60 dB). */
+export const FORTE_SHAPER_MIN_VEL = 0.5;
 
 const TREMOLO_RATE_HZ = 4.6;
 /**
@@ -176,7 +190,13 @@ export function speechTauS(f0: number): number {
  */
 export function releaseTauS(release: number, ratio: number): number {
   const base = Math.max(0.1, release) / 4;
-  return Math.max(0.03, base / (1 + 0.55 * Math.log2(Math.max(0.25, ratio))));
+  // The denominator must stay positive and monotonic: below ratio ≈ 0.28
+  // the raw 1 + 0.55·log2(ratio) crosses zero, which used to collapse the
+  // 32′ tau to the 0.03 floor — and with it the whole voice's stop time,
+  // chopping the still-loud 16′ tail (a click on every low note, release
+  // 14 diagnosis). Floored at 0.35, the lowest partial lingers longest.
+  const denom = Math.max(0.35, 1 + 0.55 * Math.log2(Math.max(0.25, ratio)));
+  return Math.max(0.03, base / denom);
 }
 
 /** Saturation drive of the forte nonlinearity, by velocity. */
@@ -224,6 +244,8 @@ export interface VoiceRec {
   gain: GainNode;
   oscillators: OscillatorNode[];
   nodes: AudioNode[];
+  /** Per-voice depth gains fed by the shared bellows LFO (disconnect on cleanup). */
+  bellowsTaps: GainNode[];
   cost: number;
   started: number;
   stolen: boolean;
@@ -238,6 +260,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   trem: GainNode;
   lfo: OscillatorNode;
   lfoGain: GainNode;
+  /** Shared slow bellows sway (one oscillator per organ, not per voice). */
+  bellows: OscillatorNode;
   out: GainNode;
   windSrc?: AudioBufferSourceNode;
   windFilt?: BiquadFilterNode;
@@ -289,6 +313,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       .connect(this.trem);
     this.lfo.connect(this.lfoGain).connect(this.trem.gain);
     this.lfo.start();
+    // One slow bellows oscillator for the whole organ: per voice it only
+    // fed two depth gains, and a 0.1 Hz sway is a property of the shared
+    // wind supply, not of an individual pipe. Per-voice copies cost an
+    // oscillator each for no audible difference (release 14).
+    this.bellows = c.createOscillator();
+    this.bellows.frequency.value = 0.13;
+    this.bellows.start();
     this.audioOut = this.out;
 
     // Dry path: tremulant straight to the output.
@@ -469,7 +500,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
         .map((x) => x.i),
     );
     const estCopies = num(p, "chorus") * 0.4 > 0.01 ? copySet.size * 2 : 0;
-    const estOsc = partials.length + estCopies + 2;
+    const estOsc = partials.length + estCopies + 1;
     // Over a cap: steal the oldest voice (40 ms fade) instead of
     // refusing, up to a few times; refuse only when nothing can fade.
     let guard = 0;
@@ -489,12 +520,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     const rel = Math.max(0.1, num(p, "release"));
     const amp = VOICE_AMP * ev.vel;
     const end = start + Math.max(ev.dur, atk + 0.1);
-    // Oscillators stop only after the slowest partial (the lowest one)
-    // has decayed ~5.5 tau — stopping earlier would cut the tail and
-    // click. Frequency-dependent release (releaseTauS) makes that
-    // longest for the 16′ partial.
-    const minRatio = Math.min(...partials.map((pt) => pt.ratio));
-    const stopAt = end + releaseTauS(rel, minRatio) * 5.5 + 0.1;
+    // Oscillators stop after the slowest partial (the lowest one) has
+    // decayed ~4.2 tau and a terminal fade has taken it to silence —
+    // stopping earlier would cut the tail and click; waiting longer
+    // renders inaudible oscillators (release 14). Frequency-dependent
+    // release (releaseTauS) makes that longest for the 16′ partial.
+    // The slowest partial sets the stop time — explicitly the maximum
+    // tau, so no partial (32′ included) can shorten the voice's life.
+    const slowestTau = Math.max(...partials.map((pt) => releaseTauS(rel, pt.ratio)));
+    const fadeStart = end + slowestTau * RELEASE_TAIL_TAU;
+    const stopAt = fadeStart + TERMINAL_FADE_S;
 
     // Celeste: fixed-detune copies of each strong partial, one flat copy
     // panned left and one sharp copy panned right. The detune magnitude
@@ -531,32 +566,38 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     formant.connect(voiceGain);
     voiceGain.connect(this.bus);
 
-    // Living pipe speech: two wobble LFOs (slow bellows sway, faster
-    // turbulence) breathe on the partial bands — upper partials wobble
-    // more than the fundamental, nothing is perfectly steady-state.
+    // Living pipe speech: the shared slow bellows sway plus a per-voice
+    // fast turbulence LFO breathe on the partial bands — upper partials
+    // wobble more than the fundamental, nothing is perfectly steady.
     const bandLow = c.createGain();
     bandLow.connect(voicePan);
     const bandHigh = c.createGain();
     bandHigh.gain.value = 0.97;
-    // Forte nonlinearity on the upper band only: soft notes stay clean,
-    // hard-blown ones grow extra harmonics (intermodulation included).
+    // Forte nonlinearity on the upper band only, and only where it is
+    // audible (vel ≥ 0.5): a 2×-oversampled waveshaper per voice is one
+    // of the most expensive nodes in the graph, and below that velocity
+    // its generated harmonics sit under −60 dB (release 10 probe).
     // Partial sums are quiet (~0.05), so a pre-gain pushes them into
     // the tanh bend; the post-gain restores the small-signal level.
-    const drive = forteDrive(ev.vel);
-    const preGain = 3 + ev.vel * 7;
-    const shaperIn = c.createGain();
-    shaperIn.gain.value = preGain;
-    const shaper = c.createWaveShaper();
-    shaper.curve = forteCurve(ev.vel);
-    shaper.oversample = "2x";
-    const shaperOut = c.createGain();
-    shaperOut.gain.value = Math.tanh(drive) / (drive * preGain);
-    bandHigh.connect(shaperIn);
-    shaperIn.connect(shaper);
-    shaper.connect(shaperOut);
-    shaperOut.connect(voicePan);
-    const slowLfo = c.createOscillator();
-    slowLfo.frequency.value = 0.09 + this.eng.rng() * 0.12;
+    const voiceNodes: AudioNode[] = [voicePan, formant, voiceGain, bandLow, bandHigh];
+    if (ev.vel >= FORTE_SHAPER_MIN_VEL) {
+      const drive = forteDrive(ev.vel);
+      const preGain = 3 + ev.vel * 7;
+      const shaperIn = c.createGain();
+      shaperIn.gain.value = preGain;
+      const shaper = c.createWaveShaper();
+      shaper.curve = forteCurve(ev.vel);
+      shaper.oversample = "2x";
+      const shaperOut = c.createGain();
+      shaperOut.gain.value = Math.tanh(drive) / (drive * preGain);
+      bandHigh.connect(shaperIn);
+      shaperIn.connect(shaper);
+      shaper.connect(shaperOut);
+      shaperOut.connect(voicePan);
+      voiceNodes.push(shaperIn, shaper, shaperOut);
+    } else {
+      bandHigh.connect(voicePan);
+    }
     const slowDepthLow = c.createGain();
     slowDepthLow.gain.value = 0.015;
     const slowDepthHigh = c.createGain();
@@ -565,28 +606,15 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     fastLfo.frequency.value = 3.8 + this.eng.rng() * 2.7;
     const fastDepthHigh = c.createGain();
     fastDepthHigh.gain.value = 0.025;
-    slowLfo.connect(slowDepthLow).connect(bandLow.gain);
-    slowLfo.connect(slowDepthHigh).connect(bandHigh.gain);
+    this.bellows.connect(slowDepthLow);
+    slowDepthLow.connect(bandLow.gain);
+    this.bellows.connect(slowDepthHigh);
+    slowDepthHigh.connect(bandHigh.gain);
     fastLfo.connect(fastDepthHigh).connect(bandHigh.gain);
-    slowLfo.start(start);
-    slowLfo.stop(stopAt);
     fastLfo.start(start);
     fastLfo.stop(stopAt);
-
-    const voiceNodes: AudioNode[] = [
-      voicePan,
-      formant,
-      voiceGain,
-      bandLow,
-      bandHigh,
-      shaperIn,
-      shaper,
-      shaperOut,
-      slowDepthLow,
-      slowDepthHigh,
-      fastDepthHigh,
-    ];
-    const oscillators: OscillatorNode[] = [slowLfo, fastLfo];
+    voiceNodes.push(slowDepthLow, slowDepthHigh, fastDepthHigh);
+    const oscillators: OscillatorNode[] = [fastLfo];
     for (let pi = 0; pi < partials.length; pi++) {
       const partial = partials[pi] as (typeof partials)[number];
       const pg = c.createGain();
@@ -597,6 +625,8 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       pg.gain.linearRampToValueAtTime(peak, start + atkI);
       pg.gain.setValueAtTime(peak, end);
       pg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
+      // Terminal fade: from −36 dB-ish to silence before the stop.
+      pg.gain.setTargetAtTime(0, fadeStart, 0.05);
       pg.connect(partial.ratio < 3 ? bandLow : bandHigh);
       voiceNodes.push(pg);
 
@@ -626,6 +656,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           cg.gain.linearRampToValueAtTime(peak * copyGain, start + atkI);
           cg.gain.setValueAtTime(peak * copyGain, end);
           cg.gain.setTargetAtTime(0, end, releaseTauS(rel, partial.ratio));
+          cg.gain.setTargetAtTime(0, fadeStart, 0.05);
           const pan = c.createStereoPanner();
           pan.pan.value = Math.max(-1, Math.min(1, voicePanValue + side * width * 0.75));
           cg.connect(pan).connect(voiceGain);
@@ -647,6 +678,7 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
       gain: voiceGain,
       oscillators,
       nodes: voiceNodes,
+      bellowsTaps: [slowDepthLow, slowDepthHigh],
       cost: oscillators.length,
       started: start,
       stolen: false,
@@ -665,6 +697,16 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
           const ix = this.voices.indexOf(rec);
           if (ix >= 0) this.voices.splice(ix, 1);
           this.updateWind();
+          // Detach this voice's taps from the shared bellows LFO —
+          // disconnecting the tap gains alone would leave the shared
+          // oscillator connected to dead nodes forever (a slow leak).
+          for (const tap of rec.bellowsTaps) {
+            try {
+              this.bellows.disconnect(tap);
+            } catch {
+              /* already disconnected */
+            }
+          }
           for (const n of voiceNodes) n.disconnect();
         }
       };
@@ -711,7 +753,13 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
   }
 
   shutdown(when: number): void {
-    for (const osc of [this.lfo, this.rotorOsc, this.windLfo, this.windSrc]) {
+    for (const osc of [
+      this.lfo,
+      this.bellows,
+      this.rotorOsc,
+      this.windLfo,
+      this.windSrc,
+    ]) {
       try {
         osc?.stop(when);
       } catch {

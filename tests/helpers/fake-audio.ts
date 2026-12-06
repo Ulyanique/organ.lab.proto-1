@@ -8,25 +8,38 @@ import type { EnginePort, NoteEv, ScaleLike } from "../../src/audio/types";
  * assert wiring and envelopes without a real `AudioContext` (jsdom has none).
  */
 
+export interface FakeAutomationEvent {
+  method: string;
+  value: number;
+  time: number;
+  tau?: number;
+}
+
 export class FakeAudioParam {
   value: number;
+  /** Automation calls in order, for envelope assertions in tests. */
+  events: FakeAutomationEvent[] = [];
   constructor(initial = 0) {
     this.value = initial;
   }
-  setValueAtTime(value: number): this {
+  setValueAtTime(value: number, time = 0): this {
     this.value = value;
+    this.events.push({ method: "setValueAtTime", value, time });
     return this;
   }
-  linearRampToValueAtTime(value: number): this {
+  linearRampToValueAtTime(value: number, time = 0): this {
     this.value = value;
+    this.events.push({ method: "linearRampToValueAtTime", value, time });
     return this;
   }
-  exponentialRampToValueAtTime(value: number): this {
+  exponentialRampToValueAtTime(value: number, time = 0): this {
     this.value = value;
+    this.events.push({ method: "exponentialRampToValueAtTime", value, time });
     return this;
   }
-  setTargetAtTime(value: number): this {
+  setTargetAtTime(value: number, time = 0, tau = 0): this {
     this.value = value;
+    this.events.push({ method: "setTargetAtTime", value, time, tau });
     return this;
   }
   cancelScheduledValues(): this {

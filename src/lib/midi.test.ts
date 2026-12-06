@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  connectMidi,
+  decodeMidiMessage,
+  midiLabel,
+  midiSupported,
+  type MidiAccessLike,
+  type MidiInputLike,
+} from "./midi";
+
+function access(inputs: MidiInputLike[] = []): MidiAccessLike {
+  return { inputs: new Map(inputs.map((i) => [i.id, i])), onstatechange: null };
+}
+
+describe("decodeMidiMessage", () => {
+  it("decodes note-on with normalised velocity", () => {
+    expect(decodeMidiMessage([0x90, 60, 127])).toEqual({
+      midi: 60,
+      velocity: 1,
+      on: true,
+    });
+    expect(decodeMidiMessage([0x90, 61, 64])).toEqual({
+      midi: 61,
+      velocity: 64 / 127,
+      on: true,
+    });
+  });
+
+  it("treats velocity-0 note-on as note-off (running-status keyboards)", () => {
+    expect(decodeMidiMessage([0x90, 60, 0])).toEqual({
+      midi: 60,
+      velocity: 0,
+      on: false,
+    });
+  });
+
+  it("decodes note-off on any channel", () => {
+    expect(decodeMidiMessage([0x83, 48, 40])).toEqual({
+      midi: 48,
+      velocity: 40 / 127,
+      on: false,
+    });
+  });
+
+  it("ignores non-note messages", () => {
+    expect(decodeMidiMessage([0xb0, 7, 100])).toBeNull(); // CC
+    expect(decodeMidiMessage([0xe0, 0, 64])).toBeNull(); // pitch bend
+    expect(decodeMidiMessage([0xf8])).toBeNull(); // clock
+    expect(decodeMidiMessage([])).toBeNull();
+  });
+});
+
+describe("midiSupported", () => {
+  it("detects requestMIDIAccess without throwing", () => {
+    expect(midiSupported()).toBe(false);
+    vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access()) });
+    expect(midiSupported()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("midiLabel", () => {
+  it("shows the input count only when there is one", () => {
+    expect(midiLabel(0)).toBe("MIDI");
+    expect(midiLabel(2)).toBe("MIDI · 2");
+  });
+});
+
+describe("connectMidi", () => {
+  it("routes every input to onNote and unsubscribes cleanly", async () => {
+    const input: MidiInputLike = { id: "kbd", name: "Test Keys", onmidimessage: null };
+    const fake = access([input]);
+    const onNote = vi.fn();
+
+    const off = await connectMidi({
+      onNote,
+      requestAccess: () => Promise.resolve(fake),
+    });
+    expect(off).not.toBeNull();
+    expect(input.onmidimessage).not.toBeNull();
+
+    input.onmidimessage?.({ data: [0x90, 57, 100] });
+    expect(onNote).toHaveBeenCalledWith({ midi: 57, velocity: 100 / 127, on: true });
+
+    input.onmidimessage?.({ data: [0xb0, 7, 100] }); // CC — filtered out
+    expect(onNote).toHaveBeenCalledTimes(1);
+
+    off?.();
+    expect(input.onmidimessage).toBeNull();
+    expect(fake.onstatechange).toBeNull();
+  });
+
+  it("re-attaches on hot-plug (state change)", async () => {
+    const fake = access([]);
+    const onNote = vi.fn();
+    await connectMidi({ onNote, requestAccess: () => Promise.resolve(fake) });
+
+    const plugged: MidiInputLike = { id: "new", onmidimessage: null };
+    fake.inputs.set("new", plugged);
+    fake.onstatechange?.(null);
+    expect(plugged.onmidimessage).not.toBeNull();
+  });
+
+  it("reports errors instead of throwing when access is denied", async () => {
+    const onError = vi.fn();
+    const off = await connectMidi({
+      onNote: () => undefined,
+      onError,
+      requestAccess: () => Promise.reject(new Error("MIDI access denied")),
+    });
+    expect(off).toBeNull();
+    expect(onError).toHaveBeenCalledWith("MIDI access denied");
+  });
+});

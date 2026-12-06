@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Strict UI / LABS: interaction depends on the input device, not the width.
+   Tailwind v4 ships hover/pointer variants for `hover:` only, so the
+   coarse/fine pointer variants used by the header and the context menu
+   are declared here — without this they silently compile to nothing. */
+@custom-variant pointer-coarse (@media (pointer: coarse));
+@custom-variant pointer-fine (@media (pointer: fine));
+
 :root {
   color-scheme: dark;
 }
@@ -14,8 +21,9 @@ body,
 }
 
 body {
-  font-family: "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo,
-    Consolas, "Liberation Mono", monospace;
+  font-family:
+    "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas,
+    "Liberation Mono", monospace;
   color: #cfcfcf;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -26,13 +34,22 @@ button {
   cursor: pointer;
 }
 
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 1px solid #ffffff;
+  outline-offset: 1px;
+}
+
 /* ---- слайдер ---- */
 .rng {
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 16px;
+  /* 24 px tall for the pointer/touch target (Lighthouse `target-size`);
+     the visible track stays a 1 px hairline drawn by the gradient. */
+  height: 24px;
   margin: 0;
   background: transparent;
   cursor: ew-resize;
@@ -40,17 +57,14 @@ button {
 }
 .rng::-webkit-slider-runnable-track {
   height: 1px;
-  background: linear-gradient(
-    to right,
-    #d6d6d6 var(--p),
-    #3a3a3a var(--p)
-  );
+  background: linear-gradient(to right, #d6d6d6 var(--p), #3a3a3a var(--p));
 }
 .rng::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 5px;
-  height: 11px;
-  margin-top: -5px;
+  width: 9px;
+  height: 15px;
+  /* Centre the 15 px thumb on the 1 px track inside a 24 px control. */
+  margin-top: -7px;
   background: #f0f0f0;
   border: 0;
   border-radius: 0;
@@ -64,8 +78,8 @@ button {
   background: #d6d6d6;
 }
 .rng::-moz-range-thumb {
-  width: 5px;
-  height: 11px;
+  width: 9px;
+  height: 15px;
   background: #f0f0f0;
   border: 0;
   border-radius: 0;
@@ -122,9 +136,28 @@ button {
   color: #9a9a9a;
   background: transparent;
   border: 1px solid #262626;
-  transition: color 0.12s, border-color 0.12s;
+  transition:
+    color 0.12s,
+    border-color 0.12s;
 }
-.tbtn:hover {
+.tbtn:hover:not(:disabled) {
   color: #fff;
   border-color: #777;
+}
+.tbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Coarse pointer (finger): every control gets a ≥44 px touch target, as
+   required by the LABS UI rule, without changing the desktop density. */
+/* LABS touch target: 44×44 CSS px on coarse pointers (compact screens keep
+   the same density, they only get taller targets — no separate mobile UI). */
+@media (pointer: coarse) {
+  .tbtn {
+    height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+    font-size: 10px;
+  }
 }

@@ -188,8 +188,10 @@ describe("Engine messaging", () => {
 });
 
 describe("formatLoadStats (release 16)", () => {
-  it("formats voices, oscillators and scheduler lag", () => {
-    expect(formatLoadStats(12, 234, 3)).toBe("ПОТОК: ГОЛОСОВ 12 · ОСЦ 234 · ЛАГ 3 МС");
-    expect(formatLoadStats(0, 0, 0)).toBe("ПОТОК: ГОЛОСОВ 0 · ОСЦ 0 · ЛАГ 0 МС");
+  it("formats voices, oscillators, scheduler lag and peak gap", () => {
+    expect(formatLoadStats(12, 234, 3, 150)).toBe(
+      "ПОТОК: ГОЛОСОВ 12 · ОСЦ 234 · ЛАГ 3 · ПИК 150 МС",
+    );
+    expect(formatLoadStats(0, 0, 0)).toBe("ПОТОК: ГОЛОСОВ 0 · ОСЦ 0 · ЛАГ 0 · ПИК 0 МС");
   });
 });

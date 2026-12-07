@@ -54,6 +54,45 @@ describe("Scope", () => {
     expect(fake.clearRect).toHaveBeenCalled();
   });
 
+  it("idles when scrolled offscreen and resumes when back (release 22)", async () => {
+    const fake = installFakeCanvas();
+    let cb: IntersectionObserverCallback | undefined;
+    class FakeIO {
+      constructor(c: IntersectionObserverCallback) {
+        cb = c;
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIO);
+    try {
+      render(<Scope id="out" running={false} />);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(fake.clearRect).toHaveBeenCalled();
+      cb?.(
+        [{ isIntersecting: false } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      fake.clearRect.mockClear();
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(fake.clearRect).not.toHaveBeenCalled();
+      cb?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(fake.clearRect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("survives a missing 2D context (jsdom default)", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     expect(() => render(<Scope id="out" running={true} />)).not.toThrow();

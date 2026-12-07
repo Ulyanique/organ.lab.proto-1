@@ -7,9 +7,26 @@ const SAMPLES = 1024;
 /**
  * Oscilloscope for an output node. Draws via `requestAnimationFrame`;
  * silently no-ops when the 2D canvas context is unavailable (tests/SSR).
+ * Like the visual nodes (release 17), it idles when scrolled offscreen
+ * or when the tab is hidden — an invisible scope costs no frames
+ * (release 22: the output scope was the last canvas without the idle).
  */
 export function Scope({ id, running }: { id: string; running: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const visible = useRef(true);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        visible.current = entries[0]?.isIntersecting ?? true;
+      },
+      { threshold: 0.02 },
+    );
+    io.observe(canvas);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -19,6 +36,8 @@ export function Scope({ id, running }: { id: string; running: boolean }) {
     let raf = 0;
     const buf = new Uint8Array(2048);
     const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!visible.current || document.hidden) return;
       const w = canvas.width;
       const h = canvas.height;
       g.clearRect(0, 0, w, h);
@@ -41,7 +60,6 @@ export function Scope({ id, running }: { id: string; running: boolean }) {
         }
         g.stroke();
       }
-      raf = requestAnimationFrame(draw);
     };
     draw();
     return () => cancelAnimationFrame(raf);

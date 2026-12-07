@@ -2,6 +2,7 @@ import { defaultRng, type Rng } from "../lib/rng";
 import { NODE_DEFS } from "../core/graph/node-defs";
 import type { GEdge, GNode, Params } from "../core/graph/types";
 import { createRuntimeNode } from "./nodes/registry";
+import { SchedulerMetrics } from "./scheduler-metrics";
 import { OrganRuntimeNode } from "./nodes/organ-node";
 import { OutputRuntimeNode } from "./nodes/output-node";
 import { ScaleRuntimeNode } from "./nodes/scale-node";
@@ -25,14 +26,17 @@ const TEARDOWN_DELAY_MS = 2200;
 /**
  * Load line for the output node's status (release 16): live voices and
  * oscillators across every organ — the render-thread cost the user can
- * actually act on (КАЧЕСТВО / ГОЛОСА) — plus the scheduler lag in ms.
+ * actually act on (КАЧЕСТВО / ГОЛОСА) — plus the scheduler lag and the
+ * worst recent tick gap in ms (release 22: the gap, not the average,
+ * is what could ever starve the 2.4 s scheduling horizon).
  */
 export function formatLoadStats(
   voices: number,
   oscillators: number,
   lagMs: number,
+  peakGapMs = 0,
 ): string {
-  return `ПОТОК: ГОЛОСОВ ${voices} · ОСЦ ${oscillators} · ЛАГ ${lagMs} МС`;
+  return `ПОТОК: ГОЛОСОВ ${voices} · ОСЦ ${oscillators} · ЛАГ ${lagMs} · ПИК ${peakGapMs} МС`;
 }
 
 /**
@@ -65,8 +69,8 @@ export class Engine implements EnginePort {
   private timer: number | undefined;
   private schedulerWorker: Worker | null = null;
   private schedulerUrl: string | null = null;
-  private lastTickMs = 0;
-  private lagEmaMs = 0;
+  /** Gap metrics behind the load line and the АВТО quality input (R22). */
+  readonly scheduler = new SchedulerMetrics(TICK_INTERVAL_MS, SCHEDULE_AHEAD_S * 1000);
   private tickCount = 0;
 
   constructor(options: EngineOptions = {}) {
@@ -90,6 +94,7 @@ export class Engine implements EnginePort {
     for (let i = 0; i < data.length; i++) data[i] = this.rng() * 2 - 1;
 
     this.running = true;
+    this.scheduler.reset();
     this.rts.clear();
     this.paramSigById.clear();
     this.conns = [];
@@ -268,14 +273,9 @@ export class Engine implements EnginePort {
 
   private tick(): void {
     if (!this.ctx) return;
-    // Scheduler lag: how late this tick fired versus its interval — the
-    // main-thread half of the click story, shown next to the load line.
-    const nowMs = performance.now();
-    if (this.lastTickMs > 0) {
-      const lag = Math.max(0, nowMs - this.lastTickMs - TICK_INTERVAL_MS);
-      this.lagEmaMs = this.lagEmaMs * 0.7 + lag * 0.3;
-    }
-    this.lastTickMs = nowMs;
+    // Scheduler gaps: how late this heartbeat fired versus its interval
+    // — the main-thread half of the click story (release 22 metrics).
+    this.scheduler.observe(performance.now());
     const until = this.ctx.currentTime + SCHEDULE_AHEAD_S;
     this.rts.forEach((rt) => rt.tick?.(until));
     // Load metrics ~once a second onto every output node's status line.
@@ -290,12 +290,21 @@ export class Engine implements EnginePort {
           // КАЧЕСТВО=АВТО consumes the same once-a-second evaluation:
           // no extra timer, and changes affect only future voices.
           const budget = rt.effectiveQuality().osc;
-          rt.updateAutoQuality(this.lagEmaMs, budget > 0 ? rt.oscLoad / budget : 0);
+          rt.updateAutoQuality(
+            this.scheduler.lagEmaMs,
+            budget > 0 ? rt.oscLoad / budget : 0,
+          );
         } else if (rt instanceof OutputRuntimeNode) {
           outputs.push(rt.node.id);
         }
       }
-      const msg = formatLoadStats(voices, oscillators, Math.round(this.lagEmaMs));
+      const snap = this.scheduler.snapshot();
+      const msg = formatLoadStats(
+        voices,
+        oscillators,
+        Math.round(snap.lagEmaMs),
+        Math.round(snap.peakGapMs),
+      );
       for (const id of outputs) this.notify(id, msg, this.ctx.currentTime);
     }
   }

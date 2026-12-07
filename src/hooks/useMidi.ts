@@ -6,6 +6,7 @@ import {
   midiLabel,
   midiSupported,
   type MidiAccessLike,
+  type MidiCc,
   type MidiNote,
 } from "../lib/midi";
 
@@ -40,10 +41,12 @@ export interface MidiController {
 export function useMidi(options: {
   /** Only listen while the engine runs (a stopped graph is silent anyway). */
   running: boolean;
+  /** Control changes (MIDI-learn, release 23): forwarded verbatim. */
+  onCc?: (cc: MidiCc) => void;
   /** Injectable access for tests. */
   requestAccess?: () => Promise<MidiAccessLike>;
 }): MidiController {
-  const { running, requestAccess } = options;
+  const { running, requestAccess, onCc } = options;
   const [inputs, setInputs] = useState(0);
   const [lastNote, setLastNote] = useState<string | null>(null);
   const [active, setActive] = useState(false);
@@ -57,6 +60,10 @@ export function useMidi(options: {
   useEffect(() => {
     requestRef.current = requestAccess;
   }, [requestAccess]);
+  const ccRef = useRef(onCc);
+  useEffect(() => {
+    ccRef.current = onCc;
+  }, [onCc]);
 
   const handleNote = useCallback(
     (note: MidiNote) => {
@@ -98,6 +105,7 @@ export function useMidi(options: {
 
     void connectMidi({
       onNote: handleNote,
+      onCc: (cc) => ccRef.current?.(cc),
       onError: (message) => setError(message),
       ...(requestRef.current ? { requestAccess: requestRef.current } : {}),
     }).then(

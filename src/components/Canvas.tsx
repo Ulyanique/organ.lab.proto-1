@@ -57,6 +57,11 @@ interface Props {
   onBringToFront: (id: string) => void;
   onRemoveEdge: (id: string) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
+  /** MIDI-learn (release 23): node id → (param key → CC). */
+  midiCcsByNode?: ReadonlyMap<string, Readonly<Record<string, number>>>;
+  learnTarget?: { nodeId: string; param: string } | null;
+  onMidiToggle?: (id: string, key: string) => void;
+  onMidiClear?: (id: string, key: string) => void;
   onDelete: (id: string) => void;
   /** Duplicate a node next to itself (context menu). */
   onDuplicate?: (id: string) => void;
@@ -113,6 +118,10 @@ export function Canvas({
   onBringToFront,
   onRemoveEdge,
   onParam,
+  midiCcsByNode,
+  learnTarget = null,
+  onMidiToggle,
+  onMidiClear,
   onDelete,
   onDuplicate,
   onExpand,
@@ -644,6 +653,10 @@ export function Canvas({
             onHeaderDown={onHeaderDown}
             onPortDown={onPortDown}
             onParam={onParam}
+            midiCcs={midiCcsByNode?.get(n.id)}
+            learnParam={learnTarget?.nodeId === n.id ? learnTarget.param : null}
+            onMidiToggle={onMidiToggle}
+            onMidiClear={onMidiClear}
             onDelete={onDelete}
             onExpand={onExpand}
             onFocusNode={onFocusNode}

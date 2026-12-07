@@ -51,6 +51,26 @@ export function decodeMidiMessage(data: ArrayLike<number>): MidiNote | null {
   return null;
 }
 
+/** Normalised control-change event decoded from a MIDI message. */
+export interface MidiCc {
+  /** Controller number 0–127. */
+  cc: number;
+  /** Controller value 0–127. */
+  value: number;
+  /** MIDI channel 0–15 (learn/mapping is omni: stored without channel). */
+  channel: number;
+}
+
+/**
+ * Decode one MIDI message as a control change. Returns `null` for
+ * everything else (notes, pitch-bend, clock, sysex…).
+ */
+export function decodeMidiCc(data: ArrayLike<number>): MidiCc | null {
+  const status = data[0] ?? 0;
+  if ((status & 0xf0) !== 0xb0) return null;
+  return { cc: data[1] ?? 0, value: data[2] ?? 0, channel: status & 0x0f };
+}
+
 /** Feature detection — never throws, also on browsers without Web MIDI. */
 export function midiSupported(): boolean {
   return typeof navigator !== "undefined" && "requestMIDIAccess" in navigator;
@@ -66,6 +86,8 @@ export function midiSupported(): boolean {
  */
 export async function connectMidi(options: {
   onNote: (note: MidiNote) => void;
+  /** Control changes, for MIDI-learn parameter control (release 23). */
+  onCc?: (cc: MidiCc) => void;
   onError?: (message: string) => void;
   /** Injectable for tests. */
   requestAccess?: () => Promise<MidiAccessLike>;
@@ -87,7 +109,12 @@ export async function connectMidi(options: {
 
   const handler = (ev: MidiMessageLike) => {
     const note = decodeMidiMessage(ev.data);
-    if (note) options.onNote(note);
+    if (note) {
+      options.onNote(note);
+      return;
+    }
+    const cc = decodeMidiCc(ev.data);
+    if (cc) options.onCc?.(cc);
   };
 
   const attach = () => {

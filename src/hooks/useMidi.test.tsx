@@ -83,6 +83,28 @@ describe("useMidi", () => {
     expect(emit).toHaveBeenCalledWith(72, 0.6, 0.15);
   });
 
+  it("forwards control changes to onCc and keeps notes working (release 23)", async () => {
+    fakeEngine(1);
+    const { access, input } = fakeAccess();
+    const emit = vi.spyOn(engine, "emitNotes").mockImplementation(() => undefined);
+    const onCc = vi.fn();
+    renderHook(() =>
+      useMidi({
+        running: true,
+        onCc,
+        requestAccess: () => Promise.resolve(access),
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => input.onmidimessage?.({ data: [0xb0, 74, 100] }));
+    expect(onCc).toHaveBeenCalledWith({ cc: 74, value: 100, channel: 0 });
+    expect(emit).not.toHaveBeenCalled();
+    act(() => input.onmidimessage?.({ data: [0x90, 60, 127] }));
+    expect(emit).toHaveBeenCalledWith(60, 0.6, 1);
+  });
+
   it("reports access errors and keeps working state clean", async () => {
     const { result } = renderHook(() =>
       useMidi({

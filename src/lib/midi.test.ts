@@ -1,12 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   connectMidi,
+  decodeMidiCc,
   decodeMidiMessage,
   midiLabel,
   midiSupported,
   type MidiAccessLike,
   type MidiInputLike,
 } from "./midi";
+
+describe("decodeMidiCc", () => {
+  it("decodes control changes with their channel", () => {
+    expect(decodeMidiCc([0xb0, 74, 100])).toEqual({ cc: 74, value: 100, channel: 0 });
+    expect(decodeMidiCc([0xb3, 7, 0])).toEqual({ cc: 7, value: 0, channel: 3 });
+  });
+
+  it("ignores notes and other messages", () => {
+    expect(decodeMidiCc([0x90, 60, 127])).toBeNull();
+    expect(decodeMidiCc([0xe0, 0, 64])).toBeNull();
+    expect(decodeMidiCc([])).toBeNull();
+  });
+});
 
 function access(inputs: MidiInputLike[] = []): MidiAccessLike {
   return { inputs: new Map(inputs.map((i) => [i.id, i])), onstatechange: null };

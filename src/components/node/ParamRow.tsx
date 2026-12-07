@@ -56,10 +56,26 @@ interface Props {
   spec: ParamSpec;
   value: ParamValue;
   onChange: (v: ParamValue) => void;
+  /** Bound MIDI controller number, or null/undefined when unmapped (R23). */
+  midiCc?: number | null;
+  /** True while this row waits for a controller to learn. */
+  learning?: boolean;
+  /** Arm/cancel learning for this row. Omit to hide the learn dot. */
+  onMidiToggle?: () => void;
+  /** Remove this row's mapping (right click on the dot). */
+  onMidiClear?: () => void;
 }
 
 /** One labelled parameter row: select, or slider + formatted value. */
-export const ParamRow = memo(function ParamRow({ spec, value, onChange }: Props) {
+export const ParamRow = memo(function ParamRow({
+  spec,
+  value,
+  onChange,
+  midiCc = null,
+  learning = false,
+  onMidiToggle,
+  onMidiClear,
+}: Props) {
   return (
     <div className="flex items-center gap-2 px-2" style={{ height: ROW }}>
       <span className="w-[60px] shrink-0 truncate text-[9px] tracking-[0.12em] text-[#8a8a8a]">
@@ -85,6 +101,36 @@ export const ParamRow = memo(function ParamRow({ spec, value, onChange }: Props)
             {formatValue(spec, Number(value))}
           </span>
         </>
+      )}
+      {onMidiToggle && (
+        <button
+          type="button"
+          className="flex h-4 w-3 shrink-0 items-center justify-center"
+          aria-label={`MIDI-привязка: ${spec.label}`}
+          aria-pressed={learning}
+          title={
+            learning
+              ? "Крутите ручку на контроллере… (клик — отмена)"
+              : midiCc !== null
+                ? `MIDI CC ${midiCc} · клик — переобучить, правый клик — снять`
+                : "Привязать MIDI-контроллер"
+          }
+          onClick={onMidiToggle}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onMidiClear?.();
+          }}
+        >
+          <span
+            className={`h-[5px] w-[5px] ${
+              learning
+                ? "animate-pulse bg-amber-300"
+                : midiCc !== null
+                  ? "bg-[#d8d8d8]"
+                  : "bg-[#2e2e2e]"
+            }`}
+          />
+        </button>
       )}
     </div>
   );

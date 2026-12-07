@@ -22,6 +22,12 @@ interface Props {
   onHeaderDown: (id: string, e: React.PointerEvent) => void;
   onPortDown: (id: string, e: React.PointerEvent) => void;
   onParam: (id: string, key: string, v: ParamValue) => void;
+  /** MIDI-learn (release 23): param key → CC for this node. */
+  midiCcs?: Readonly<Record<string, number>>;
+  /** Param key currently armed for learning on this node, if any. */
+  learnParam?: string | null;
+  onMidiToggle?: (id: string, key: string) => void;
+  onMidiClear?: (id: string, key: string) => void;
   onDelete: (id: string) => void;
   onFocusNode: (id: string) => void;
   onBlurNode: () => void;
@@ -43,6 +49,10 @@ export const NodeView = memo(function NodeView({
   onHeaderDown,
   onPortDown,
   onParam,
+  midiCcs,
+  learnParam = null,
+  onMidiToggle,
+  onMidiClear,
   onDelete,
   onFocusNode,
   onBlurNode,
@@ -204,6 +214,10 @@ export const NodeView = memo(function NodeView({
             spec={sp}
             value={node.params[sp.key] ?? sp.def}
             onChange={(v) => onParam(node.id, sp.key, v)}
+            midiCc={midiCcs?.[sp.key] ?? null}
+            learning={learnParam === sp.key}
+            onMidiToggle={onMidiToggle ? () => onMidiToggle(node.id, sp.key) : undefined}
+            onMidiClear={onMidiClear ? () => onMidiClear(node.id, sp.key) : undefined}
           />
         ))}
       </div>

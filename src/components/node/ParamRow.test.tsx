@@ -70,4 +70,43 @@ describe("ParamRow", () => {
     fireEvent.change(screen.getByLabelText(spec.label), { target: { value: "dorian" } });
     expect(onChange).toHaveBeenCalledWith("dorian");
   });
+
+  it("MIDI dot: hidden without a handler, toggles and clears with one (release 23)", () => {
+    const { rerender } = render(<ParamRow spec={linear} value={5} onChange={vi.fn()} />);
+    expect(screen.queryByLabelText("MIDI-привязка: ТЕМП")).toBeNull();
+
+    const onMidiToggle = vi.fn();
+    const onMidiClear = vi.fn();
+    rerender(
+      <ParamRow
+        spec={linear}
+        value={5}
+        onChange={vi.fn()}
+        midiCc={74}
+        onMidiToggle={onMidiToggle}
+        onMidiClear={onMidiClear}
+      />,
+    );
+    const dot = screen.getByLabelText("MIDI-привязка: ТЕМП");
+    expect(dot.getAttribute("title")).toContain("CC 74");
+    fireEvent.click(dot);
+    expect(onMidiToggle).toHaveBeenCalledTimes(1);
+    fireEvent.contextMenu(dot);
+    expect(onMidiClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("MIDI dot: armed state is exposed while learning", () => {
+    render(
+      <ParamRow
+        spec={linear}
+        value={5}
+        onChange={vi.fn()}
+        learning
+        onMidiToggle={vi.fn()}
+      />,
+    );
+    const dot = screen.getByLabelText("MIDI-привязка: ТЕМП");
+    expect(dot.getAttribute("aria-pressed")).toBe("true");
+    expect(dot.getAttribute("title")).toContain("Крутите ручку");
+  });
 });

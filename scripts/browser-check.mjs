@@ -241,9 +241,10 @@ async function main() {
       // Press the header strip, not the centre: on a phone the fitted node is
       // ~35 px tall and its centre lands on a parameter control, whose own
       // pointer handler (correctly) stops the press from starting a drag.
+      let cdp = null;
       if (touch) {
         const box = await page.locator("[data-node-id]").first().boundingBox();
-        const cdp = await context.newCDPSession(page);
+        cdp = await context.newCDPSession(page);
         await cdp.send("Input.dispatchTouchEvent", {
           type: "touchStart",
           touchPoints: [{ x: box.x + 12, y: box.y + 4 }],
@@ -254,10 +255,6 @@ async function main() {
           .then(() => true)
           .catch(() => false);
         check(`${label}: long press opens the node menu`, opened);
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchEnd",
-          touchPoints: [],
-        });
       } else {
         await page.locator("[data-node-id]").first().click({ button: "right" });
         check(
@@ -276,6 +273,8 @@ async function main() {
           menuBox.y + menuBox.height <= height + 0.5,
         menuBox ? `${Math.round(menuBox.width)}×${Math.round(menuBox.height)}` : "no box",
       );
+      if (cdp)
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await page.keyboard.press("Escape");
       check(
         `${label}: Escape closes the menu`,
@@ -338,6 +337,83 @@ async function main() {
         await page.getByRole("button", { name: "СТОП" }).click();
       }
 
+      await context.close();
+    }
+    // End-to-end MIDI with a simulated Web MIDI device, including touch layout.
+    {
+      const context = await browser.newContext({
+        viewport: { width: 360, height: 780 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        const events = [];
+        const output = {
+          id: "synth",
+          name: "Test synth",
+          send: (bytes, time) => events.push({ bytes: Array.from(bytes), time }),
+          clear: () => events.push({ clear: true }),
+        };
+        const access = {
+          inputs: new Map(),
+          outputs: new Map([[output.id, output]]),
+          onstatechange: null,
+        };
+        Object.defineProperty(navigator, "requestMIDIAccess", {
+          value: () => Promise.resolve(access),
+          configurable: true,
+        });
+        window.__midiEvents = events;
+      });
+      await page.goto(url, { waitUntil: "networkidle" });
+      await page.getByText("MIDI ВЫХ").click();
+      await page.getByRole("button", { name: "ПОДКЛЮЧИТЬ MIDI" }).click();
+      await page.getByLabel("MIDI-выход").selectOption("synth");
+      await page.getByLabel("MIDI-канал выхода").selectOption("3");
+      const bounds = await page.locator("details select").evaluateAll((els) =>
+        els.map((el) => ({
+          width: el.getBoundingClientRect().width,
+          height: el.getBoundingClientRect().height,
+          right: el.getBoundingClientRect().right,
+        })),
+      );
+      check(
+        "midi: touch controls fit and are at least 44×44",
+        bounds.length === 2 &&
+          bounds.every((b) => b.width >= 44 && b.height >= 44 && b.right <= 360),
+      );
+      await page.getByText("MIDI ВЫХ").click();
+      await page.getByRole("button", { name: "ПУСК" }).click();
+      await page.waitForFunction(
+        () => window.__midiEvents.some((e) => e.bytes?.[0] === 0x92),
+        null,
+        { timeout: 10000 },
+      );
+      check(
+        "midi: generator sends note-on and scheduled note-off on selected channel",
+        await page.evaluate(
+          () =>
+            window.__midiEvents.some(
+              (e) => e.bytes?.[0] === 0x92 && typeof e.time === "number",
+            ) &&
+            window.__midiEvents.some(
+              (e) => e.bytes?.[0] === 0x82 && typeof e.time === "number",
+            ),
+        ),
+      );
+      await page.getByRole("button", { name: "СТОП" }).click();
+      await page.waitForFunction(() =>
+        window.__midiEvents.some((e) => e.bytes?.[0] === 0xb2 && e.bytes?.[1] === 123),
+      );
+      const events = await page.evaluate(() => window.__midiEvents);
+      const allOff = events.findLastIndex(
+        (e) => e.bytes?.[0] === 0xb2 && e.bytes?.[1] === 123,
+      );
+      check(
+        "midi: stop clears queued messages before all-notes-off",
+        allOff > 0 && events[allOff - 1].clear === true,
+      );
       await context.close();
     }
     // ---- PWA (ROADMAP 0.4): manifest, installability, offline reload ----

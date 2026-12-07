@@ -9,6 +9,8 @@ import { ScaleRuntimeNode } from "./nodes/scale-node";
 import type { EnginePort, NoteEv, RuntimeNode, ScaleLike } from "./types";
 
 type Subscriber = (msg: string) => void;
+/** Tap on generator note events (MIDI output, release 24). */
+export type NoteListener = (fromId: string, ev: NoteEv, t: number) => void;
 
 export interface EngineOptions {
   /** Randomness source; defaults to `Math.random`. Seed it in tests. */
@@ -62,6 +64,8 @@ export class Engine implements EnginePort {
   private readonly paramSig = new WeakMap<Params, string>();
   private readonly paramSigById = new Map<string, string>();
   private readonly subs = new Map<string, Set<Subscriber>>();
+  /** Generator-note taps (MIDI output, release 24): see `addNoteListener`. */
+  private readonly noteListeners = new Set<NoteListener>();
   private graphNodes: GNode[] = [];
   private graphEdges: GEdge[] = [];
   private conns: [AudioNode, AudioNode][] = [];
@@ -313,6 +317,23 @@ export class Engine implements EnginePort {
     for (const edge of this.graphEdges) {
       if (edge.from === fromId) this.rts.get(edge.to)?.receive?.(ev, t);
     }
+    // Only original generators, not processors such as doubler: the latter
+    // can also be driven by external MIDI and would otherwise echo input.
+    const source = this.graphNodes.find((node) => node.id === fromId);
+    if (source && ["melody", "chords", "pedal"].includes(source.type)) {
+      for (const fn of this.noteListeners) fn(fromId, ev, t);
+    }
+  }
+
+  /**
+   * Subscribe to original generator note events (melody, chords, pedal). Returns an unsubscribe function. Listeners must be cheap:
+   * they run synchronously inside the scheduler tick.
+   */
+  addNoteListener(fn: NoteListener): () => void {
+    this.noteListeners.add(fn);
+    return () => {
+      this.noteListeners.delete(fn);
+    };
   }
 
   /**

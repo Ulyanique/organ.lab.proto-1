@@ -14,7 +14,14 @@ function fakeEngine(now = 10): void {
 
 function fakeAccess(): { access: MidiAccessLike; input: MidiInputLike } {
   const input: MidiInputLike = { id: "kbd", onmidimessage: null };
-  return { access: { inputs: new Map([["kbd", input]]), onstatechange: null }, input };
+  return {
+    access: {
+      inputs: new Map([["kbd", input]]),
+      outputs: new Map(),
+      onstatechange: null,
+    },
+    input,
+  };
 }
 
 describe("useMidi", () => {

@@ -173,6 +173,25 @@ describe("Engine messaging", () => {
     engine.stop();
   });
 
+  it("only taps original generators, not external input via doubler", async () => {
+    const { engine } = makeEngine();
+    const melody = createNode("melody", 0, 0, "mel");
+    const doubler = createNode("doubler", 0, 0, "dbl");
+    await engine.start();
+    engine.sync([melody, doubler], []);
+    const tap = vi.fn();
+    const off = engine.addNoteListener(tap);
+    engine.emit("mel", { midi: 60, dur: 1, vel: 1 }, 1);
+    expect(tap).toHaveBeenCalledTimes(1);
+    engine.emitNotes(60, 1, 1, 1);
+    engine.emit("dbl", { midi: 60, dur: 1, vel: 1 }, 1);
+    expect(tap).toHaveBeenCalledTimes(1);
+    off();
+    engine.emit("mel", { midi: 60, dur: 1, vel: 1 }, 1);
+    expect(tap).toHaveBeenCalledTimes(1);
+    engine.stop();
+  });
+
   it("emitNotes (external MIDI) reaches every note-input node", async () => {
     const { engine, fake } = makeEngine();
     const organ = createNode("organ", 0, 0, "org");

@@ -5,6 +5,7 @@ import { HelpOverlay } from "../components/HelpOverlay";
 import { VisualOverlay } from "../components/VisualOverlay";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
+import { MidiOut } from "../components/MidiOut";
 import { defaultGraph } from "../core/graph/default-graph";
 import { NODE_W } from "../core/graph/layout";
 import { NODE_DEFS } from "../core/graph/node-defs";
@@ -13,6 +14,7 @@ import { useEngineSync } from "../hooks/useEngineSync";
 import { useGraph } from "../hooks/useGraph";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useMidi } from "../hooks/useMidi";
+import { useMidiOut } from "../hooks/useMidiOut";
 import { useTransport } from "../hooks/useTransport";
 import { formatClock } from "../lib/format";
 import type { MidiCc } from "../lib/midi";
@@ -137,6 +139,7 @@ export default function App() {
 
   const { running, elapsedSeconds, toggle } = useTransport();
   const midi = useMidi({ running, onCc: handleCc });
+  const midiOut = useMidiOut({ running });
   const canvasRef = useRef<CanvasHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -232,7 +235,8 @@ export default function App() {
         onRedo={redo}
         onMore={(anchor) => canvasRef.current?.openViewMenu(anchor)}
       />
-      <div className="flex shrink-0 justify-end border-b border-[#1d1d1d] px-4 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#1d1d1d] px-4 py-2">
+        <MidiOut midi={midiOut} />
         <Toolbar
           graph={graph}
           onReplace={replaceGraph}

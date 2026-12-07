@@ -149,6 +149,29 @@ input:focus-visible {
   cursor: default;
 }
 
+/* Селекты верхней панели (MIDI-выход, релиз 24): та же геометрия и
+   coarse-pointer правило, что у .tbtn. */
+.tsel {
+  height: 24px;
+  padding: 0 4px;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: #9a9a9a;
+  background: transparent;
+  border: 1px solid #262626;
+  transition:
+    color 0.12s,
+    border-color 0.12s;
+}
+.tsel:hover {
+  color: #fff;
+  border-color: #777;
+}
+.tsel option {
+  background: #141414;
+  color: #d4d4d4;
+}
+
 /* Coarse pointer (finger): every control gets a ≥44 px touch target, as
    required by the LABS UI rule, without changing the desktop density. */
 /* LABS touch target: 44×44 CSS px on coarse pointers (compact screens keep
@@ -158,6 +181,12 @@ input:focus-visible {
     height: 44px;
     min-width: 44px;
     padding: 0 14px;
+    font-size: 10px;
+  }
+  .tsel {
+    height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
     font-size: 10px;
   }
 }

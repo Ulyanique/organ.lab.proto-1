@@ -23,7 +23,11 @@ describe("decodeMidiCc", () => {
 });
 
 function access(inputs: MidiInputLike[] = []): MidiAccessLike {
-  return { inputs: new Map(inputs.map((i) => [i.id, i])), onstatechange: null };
+  return {
+    inputs: new Map(inputs.map((i) => [i.id, i])),
+    outputs: new Map(),
+    onstatechange: null,
+  };
 }
 
 describe("decodeMidiMessage", () => {
@@ -124,5 +128,48 @@ describe("connectMidi", () => {
     });
     expect(off).toBeNull();
     expect(onError).toHaveBeenCalledWith("MIDI access denied");
+  });
+});
+
+describe("MIDI output", () => {
+  it("encodes clamped channel, notes and velocity", async () => {
+    const { encodeNoteOn, encodeNoteOff, encodeAllNotesOff } = await import("./midi");
+    expect(encodeNoteOn(2, 60, 64)).toEqual([0x92, 60, 64]);
+    expect(encodeNoteOn(99, -1, 0)).toEqual([0x9f, 0, 1]);
+    expect(encodeNoteOff(0, 128)).toEqual([0x80, 127, 0]);
+    expect(encodeAllNotesOff(15)).toEqual([0xbf, 123, 0]);
+    expect(encodeNoteOn(NaN, NaN, NaN)).toEqual([0x90, 0, 1]);
+  });
+
+  it("shares hotplug notifications with input and supports either disconnect order", async () => {
+    const { connectMidiOut } = await import("./midi");
+    for (const inputFirst of [true, false]) {
+      const a = access();
+      const onOutputs = vi.fn();
+      const onNote = vi.fn();
+      const offIn = await connectMidi({
+        onNote,
+        requestAccess: () => Promise.resolve(a),
+      });
+      const offOut = await connectMidiOut({
+        onOutputs,
+        requestAccess: () => Promise.resolve(a),
+      });
+      const keyboard: MidiInputLike = { id: "new", onmidimessage: null };
+      a.inputs.set(keyboard.id, keyboard);
+      a.outputs.set("synth", { id: "synth", send: vi.fn(), clear: vi.fn() });
+      a.onstatechange?.(null);
+      expect(onOutputs).toHaveBeenLastCalledWith([a.outputs.get("synth")]);
+      keyboard.onmidimessage?.({ data: [0x90, 60, 127] });
+      expect(onNote).toHaveBeenCalledTimes(1);
+      if (inputFirst) offIn?.();
+      else offOut?.();
+      a.onstatechange?.(null);
+      if (inputFirst) expect(keyboard.onmidimessage).toBeNull();
+      else expect(onOutputs).toHaveBeenCalledTimes(2);
+      offIn?.();
+      offOut?.();
+      expect(a.onstatechange).toBeNull();
+    }
   });
 });

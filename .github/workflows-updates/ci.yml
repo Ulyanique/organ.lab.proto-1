@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: quality (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Tests with coverage
+        run: npm run test:coverage
+
+      - name: Build (hashed assets)
+        run: npm run build
+
+      - name: Bundle budget (gzip JS ≤ 100 KB)
+        run: node scripts/check-bundle.mjs
+
+      - name: Engine stress (100 nodes, budgets)
+        run: npm run stress
+
+      - name: Build (single file)
+        run: npm run build:single
+
+      # The portable build ships as one HTML file with no /sw.js next to it;
+      # a registered worker there would fail on every load.
+      - name: Single-file build ships no service worker
+        run: |
+          if grep -q "serviceWorker" dist/index.html; then
+            echo "::error::single-file build references a service worker"
+            exit 1
+          fi
+
+      - name: Upload coverage
+        if: always() && matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+          if-no-files-found: ignore
+
+  browser:
+    name: browser smoke (Chromium, LABS QA-02/03)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # No apt needed: @sparticuz/chromium bundles its NSS libraries and
+      # scripts/browser-check.mjs extracts them (LD_LIBRARY_PATH).
+
+      - name: Browser smoke + PWA checks (QA-03, offline, installability)
+        run: npm run test:browser
+
+      - name: Upload screenshots for eyeball review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: artifacts/browser
+          if-no-files-found: ignore
+
+  lighthouse:
+    name: lighthouse (perf ≥ 85, a11y ≥ 95)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Lighthouse budgets
+        run: npm run lighthouse:run
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: artifacts/lighthouse
+          if-no-files-found: ignore

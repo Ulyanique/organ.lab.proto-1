@@ -136,8 +136,13 @@ core ← hooks ← components ← app
   `test:`, `docs:`, `chore:`, `perf:`; `!` в заголовке — breaking change.
 - PR открывается по шаблону `.github/pull_request_template.md`;
   в теле — что/почему, тест-план с фактическими командами, breaking changes.
-- CI (`.github/workflows/ci.yml`) должен быть зелёным: Node 22 и 24,
-  `npm ci` → typecheck → lint → format:check → тесты с покрытием → build.
+- Файлы CI и их изменения агенты размещают в `.github/workflows-updates/`
+  (например, `.github/workflows-updates/ci.yml`), а не в `.github/workflows/`.
+  Пользователь вручную переносит подготовленные файлы из `workflows-updates/`
+  в `.github/workflows/`: только там GitHub Actions их запускает. Агент не
+  переносит их в `.github/workflows/` и не изменяет этот каталог самостоятельно.
+- После ручного переноса CI должен быть зелёным: Node 22 и 24, `npm ci` →
+  typecheck → lint → format:check → тесты с покрытием → build.
 
 ## Версионирование и релизы
 

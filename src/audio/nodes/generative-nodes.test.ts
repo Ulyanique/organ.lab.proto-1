@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
 import { makeStubEngine, type StubEngine } from "../../../tests/helpers/fake-audio";
 import type { ScaleLike } from "../types";
@@ -56,6 +56,87 @@ describe("MelodyRuntimeNode.tick", () => {
       expect(ev.dur).toBeGreaterThan(0);
     }
     expect(eng.notifies.length).toBeGreaterThan(0);
+  });
+
+  it("shapes actual melody events and tracks leaps across rests and range changes", () => {
+    const eng = makeStubEngine(31);
+    eng.scaleResult = fakeScale();
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 0, range: 8, pace: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.phrase = 1000;
+    rt.motifSteps = [0];
+    vi.spyOn(rt, "pickWithMotif")
+      .mockReturnValueOnce(4)
+      .mockReturnValueOnce(8)
+      .mockReturnValueOnce(10)
+      .mockReturnValueOnce(8);
+    const tickNote = () => rt.tick(rt.next + 0.001);
+    tickNote();
+    tickNote();
+    expect(rt.lastMelodyInterval).toBe(4);
+    rt.update({ ...node.params, rest: 0.9 });
+    eng.rng = () => 0.1;
+    tickNote(); // a rest must not erase the previous sounded leap
+    expect(rt.lastMelodyInterval).toBe(4);
+    expect(eng.emits).toHaveLength(2);
+    rt.update(node.params);
+    tickNote();
+    expect(rt.lastMelodyPos).toBe(7); // contrary step after the leap
+    expect(eng.emits[2]?.ev.midi).toBe(48 + 14 + 7);
+    rt.update({ ...node.params, range: 3 });
+    tickNote();
+    expect(rt.lastMelodyPos).toBe(3);
+    expect(rt.pos).toBe(3);
+    expect(eng.emits[3]?.ev.midi).toBe(48 + 14 + 3);
+  });
+
+  it("settles cell starts toward the reported triad while preserving weak passing notes and motif", () => {
+    const eng = makeStubEngine(31);
+    const sc = fakeScale();
+    sc.chordDeg = 0;
+    eng.scaleResult = sc;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 1, range: 8, pace: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.phrase = 1000;
+    rt.motifSteps = [0, 1, 2];
+    rt.rhythmCell = [1, 1, 1];
+    vi.spyOn(rt, "pickWithMotif").mockReturnValue(3);
+    rt.tick(rt.next + 0.001);
+    expect(rt.lastMelodyPos).toBe(2);
+    rt.tick(rt.next + 0.001);
+    expect(rt.lastMelodyPos).toBe(3);
+    expect(rt.motifSteps).toEqual([0, 1, 2]);
+  });
+
+  it("keeps long seeded free and motif melodies in range without successive same-direction leaps", () => {
+    for (const motif of [0, 1]) {
+      for (const range of [3, 8, 14]) {
+        for (let seed = 0; seed < 16; seed++) {
+          const eng = makeStubEngine(seed);
+          eng.scaleResult = fakeScale();
+          const node = createNode("melody", 0, 0, "mel");
+          node.params = { ...node.params, motif, range, rest: 0, pace: 1 };
+          const rt = new MelodyRuntimeNode(eng, node);
+          rt.tick(200);
+          const notes = eng.emits.map(({ ev }) => ev.midi - 48 - 14);
+          expect(notes.length).toBeGreaterThan(20);
+          for (const note of notes) {
+            expect(note).toBeGreaterThanOrEqual(0);
+            expect(note).toBeLessThanOrEqual(range);
+          }
+          for (let i = 2; i < notes.length; i++) {
+            const prev = (notes[i - 1] ?? 0) - (notes[i - 2] ?? 0);
+            const next = (notes[i] ?? 0) - (notes[i - 1] ?? 0);
+            if (Math.abs(prev) >= 3) {
+              expect(prev * next).toBeLessThanOrEqual(0);
+              expect(Math.abs(next)).toBeLessThanOrEqual(2);
+            }
+          }
+        }
+      }
+    }
   });
 
   it("pick() stays within ±4 degrees of the current position", () => {

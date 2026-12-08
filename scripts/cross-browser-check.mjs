@@ -169,6 +169,33 @@ try {
     .first()
     .waitFor({ state: "visible", timeout: 10000 });
   check("graph survives reload", (await page.locator("[data-node-id]").count()) === 13);
+  // Isolate the real melody path: chords and pedal may run, but cannot
+  // reach an organ. With rests disabled a non-silent master then proves the
+  // melody → organ → effects path produces audio, not merely the chord bed.
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("organum.graph.v3"));
+    saved.graph.edges = saved.graph.edges.filter(
+      (edge) => edge.from !== "chords" && edge.from !== "pedal",
+    );
+    const melody = saved.graph.nodes.find((node) => node.id === "melody");
+    Object.assign(melody.params, { rest: 0, pace: 1, range: 3, motif: 1 });
+    localStorage.setItem("organum.graph.v3", JSON.stringify(saved));
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.getByRole("button", { name: "ПУСК" }).click();
+  await page.waitForFunction(
+    () => {
+      const probe = window.__organumAudioProbe;
+      if (!probe || probe.context.state !== "running") return false;
+      const data = new Float32Array(probe.analyser.fftSize);
+      probe.analyser.getFloatTimeDomainData(data);
+      return data.some((sample) => Math.abs(sample) > 1e-6);
+    },
+    null,
+    { timeout: 20000, polling: 200 },
+  );
+  check("isolated melody path emits non-silent Web Audio", true);
+  await page.getByRole("button", { name: "СТОП" }).click();
   check("no page errors", errors.length === 0, errors.join("; "));
 } catch (error) {
   console.error(`cross-browser-check (${engineName}): ${error.message}`);

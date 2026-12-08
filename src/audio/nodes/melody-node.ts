@@ -9,6 +9,7 @@ import {
   scaleRhythmCell,
   transformMotif,
 } from "../../core/music/melody";
+import { shapeMelodyPosition } from "../../core/music/melodic-shaping";
 import { movementDensity, type MovementSection } from "../../core/music/movement";
 import { noteName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
@@ -34,6 +35,7 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
   themeRhythm: number[] = [];
   lastSection: MovementSection = "exposition";
   lastMelodyPos: number | null = null;
+  lastMelodyInterval = 0;
   counterCooldown = 0;
 
   constructor(eng: EnginePort, node: GNode) {
@@ -226,7 +228,18 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       );
       if (this.eng.rng() >= rest) {
         if (this.motifSteps.length === 0) this.refreshMotif(sc.chordDeg, sc.section);
-        const pos = this.pickWithMotif(sc.chordDeg, sc.section);
+        const target = this.pickWithMotif(sc.chordDeg, sc.section);
+        const pos = shapeMelodyPosition(
+          target,
+          num(p, "range"),
+          sc.chordDeg,
+          slot === 0 && rhythmAmt > 0,
+          this.lastMelodyPos,
+          this.lastMelodyInterval,
+        );
+        this.pos = pos;
+        this.lastMelodyInterval =
+          this.lastMelodyPos === null ? 0 : pos - this.lastMelodyPos;
         const midi = sc.midi(pos + 7 * num(p, "octave"));
         // Downbeat accent, deepened by rhythm amount and the shared arc.
         const accent = 1 + (rhythmAccent(slot) - 1) * rhythmAmt * sc.intensity;

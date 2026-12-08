@@ -9,6 +9,7 @@ describe("buildMenu", () => {
       (i) => i.id,
     );
     expect(ids).toEqual([
+      "node.inspect",
       "node.front",
       "node.fit",
       "node.duplicate",
@@ -69,6 +70,7 @@ describe("buildMenu", () => {
       { ...ctx, viewOnly: true, presets: [{ id: "timbre", title: "Тембровый этюд" }] },
     ).map((i) => i.id);
     expect(ids).toEqual([
+      "tool.inspect",
       "view.fit",
       "view.reset",
       "view.zoom-in",

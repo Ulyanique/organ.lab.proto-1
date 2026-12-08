@@ -86,6 +86,7 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
   // view, patch interchange, help and history. Nothing is hidden, only folded.
   if (context.viewOnly) {
     return [
+      { id: "tool.inspect", label: "Параметры нод" },
       { id: "view.fit", label: "Вписать патч", hint: "F" },
       { id: "view.reset", label: "Сбросить вид" },
       { id: "view.zoom-in", label: "Увеличить", hint: "+" },
@@ -134,6 +135,7 @@ export function buildMenu(target: MenuTarget, context: MenuContext): MenuItem[] 
 
   if (target.kind === "node") {
     return [
+      { id: "node.inspect", label: "Параметры" },
       { id: "node.front", label: "На передний план" },
       { id: "node.fit", label: "Показать в центре" },
       ...(context.visualNode ? [{ id: "node.expand", label: "Развернуть" }] : []),

@@ -40,6 +40,7 @@ describe("ContextMenu", () => {
   it("runs the item under the keyboard cursor on Enter", () => {
     const { onSelect } = mount();
     const menu = screen.getByRole("menu");
+    fireEvent.keyDown(menu, { key: "ArrowDown" }); // parameters
     fireEvent.keyDown(menu, { key: "ArrowDown" }); // front
     fireEvent.keyDown(menu, { key: "ArrowDown" }); // fit
     fireEvent.keyDown(menu, { key: "Enter" });

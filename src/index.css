@@ -190,3 +190,99 @@ input:focus-visible {
     font-size: 10px;
   }
 }
+
+/* Unscaled parameter editor: 44px targets even when the patch is fitted small. */
+.node-inspector {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  padding: 0;
+  color: #e6e6e6;
+  background: #0a0a0a;
+  border: 1px solid #666;
+  overflow: auto;
+}
+.node-inspector::backdrop {
+  background: #000c;
+}
+.inspector-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #0a0a0a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 16px;
+  border-bottom: 1px solid #333;
+}
+.inspector-header h2 {
+  flex: 1;
+  font-size: 12px;
+  letter-spacing: 0.15em;
+}
+.inspector-close,
+.inspector-clear,
+.inspector-midi {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #444;
+  color: #ddd;
+  background: transparent;
+  font-size: 18px;
+}
+.inspector-midi[aria-pressed="true"] {
+  border-color: #fcd34d;
+  color: #fcd34d;
+}
+.inspector-body {
+  padding: 12px;
+}
+.inspector-body p {
+  padding: 12px 4px;
+  font-size: 12px;
+}
+.inspector-body .inspector-hint {
+  padding: 4px;
+  color: #aaa;
+  font-size: 11px;
+}
+.inspector-node-label {
+  display: block;
+  padding: 0 4px 6px;
+  color: #aaa;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+.inspector-node {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border: 1px solid #555;
+  background: #141414;
+  color: #eee;
+  font-size: 13px;
+}
+.node-inspector .rng,
+.node-inspector .sel {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 12px;
+}
+.node-inspector .inspector-body > div {
+  gap: 4px;
+  padding: 0 4px;
+}
+.node-inspector .inspector-body > div > span:first-child {
+  width: 64px;
+  font-size: 10px;
+}
+.node-inspector .inspector-body > div > button {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+}

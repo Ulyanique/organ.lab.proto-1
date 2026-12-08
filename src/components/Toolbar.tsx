@@ -13,6 +13,7 @@ interface ToolbarProps {
   /** Replace the whole graph (preset, import, share link). */
   onReplace: (graph: Graph) => void;
   onHelp: () => void;
+  onInspect?: (trigger?: HTMLElement) => void;
   onResetView: () => void;
   /** Called after a successful file export (baseline for the dirty flag). */
   onExported?: () => void;
@@ -31,6 +32,7 @@ export function Toolbar({
   graph,
   onReplace,
   onHelp,
+  onInspect,
   onResetView,
   onExported,
   onMenu,
@@ -91,6 +93,9 @@ export function Toolbar({
     const onToolAction = (e: Event) => {
       const action = (e as CustomEvent<string>).detail;
       switch (action) {
+        case "tool.inspect":
+          onInspect?.();
+          break;
         case "tool.export":
           handleExport();
           break;
@@ -149,6 +154,13 @@ export function Toolbar({
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          className={btn}
+          onClick={(e) => onInspect?.(e.currentTarget)}
+        >
+          Параметры нод
+        </button>
         <button
           type="button"
           className={btn}

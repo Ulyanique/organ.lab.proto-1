@@ -6,6 +6,7 @@ import { VisualOverlay } from "../components/VisualOverlay";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
 import { StorageWarning } from "../components/StorageWarning";
+import { NodeInspector } from "../components/NodeInspector";
 import { MidiOut } from "../components/MidiOut";
 import { defaultGraph } from "../core/graph/default-graph";
 import { rawStoredGraph, readGraphSnapshot } from "../core/graph/persistence";
@@ -145,6 +146,11 @@ export default function App() {
   const midiOut = useMidiOut({ running });
   const canvasRef = useRef<CanvasHandle>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [inspector, setInspector] = useState<{
+    id?: string;
+    returnFocus?: HTMLElement | null;
+  } | null>(null);
+  const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const expandedNode = expandedId
     ? (graph.nodes.find((n) => n.id === expandedId) ?? null)
@@ -236,7 +242,10 @@ export default function App() {
         onReset={reset}
         onUndo={undo}
         onRedo={redo}
-        onMore={(anchor) => canvasRef.current?.openViewMenu(anchor)}
+        onMore={(anchor) => {
+          inspectorTrigger.current = anchor;
+          canvasRef.current?.openViewMenu(anchor);
+        }}
       />
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#1d1d1d] px-4 py-2">
         <MidiOut midi={midiOut} />
@@ -244,6 +253,9 @@ export default function App() {
           graph={graph}
           onReplace={replaceGraph}
           onHelp={() => setHelpOpen(true)}
+          onInspect={(trigger) =>
+            setInspector({ returnFocus: trigger ?? inspectorTrigger.current })
+          }
           onResetView={fit}
           onExported={() => setBaseline(JSON.stringify(graph))}
           onMenu={(tool, anchor) => canvasRef.current?.openToolMenu(tool, anchor)}
@@ -301,12 +313,36 @@ export default function App() {
           onDelete={removeNode}
           onDuplicate={duplicateNode}
           onExpand={setExpandedId}
+          onInspect={(id) =>
+            setInspector({
+              id,
+              returnFocus: [
+                ...document.querySelectorAll<HTMLElement>("[data-node-id]"),
+              ].find((element) => element.dataset.nodeId === id),
+            })
+          }
           onAddNode={(type, x, y) => addNodeAt(type, x - NODE_W / 2, y - 30)}
           canUndo={canUndo}
           canRedo={canRedo}
         />
       </main>
       <Footer />
+      {inspector && (
+        <NodeInspector
+          graph={graph}
+          initialId={inspector.id}
+          returnFocus={inspector.returnFocus}
+          midiCcsByNode={midiCcsByNode}
+          learnTarget={learnTarget}
+          onParam={setParam}
+          onMidiToggle={onMidiToggle}
+          onMidiClear={onMidiClear}
+          onClose={() => {
+            setInspector(null);
+            setLearnTarget(null);
+          }}
+        />
+      )}
       <HelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
       <VisualOverlay
         node={expandedNode}

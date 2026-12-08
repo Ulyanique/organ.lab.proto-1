@@ -1,9 +1,23 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { defaultGraph } from "../core/graph/default-graph";
 import * as download from "../lib/download";
 import { GRAPH_STORAGE_KEY, serializeGraph } from "../core/graph/persistence";
+
+// jsdom does not implement the native dialog API.
+Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+  configurable: true,
+  value(this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  },
+});
+Object.defineProperty(HTMLDialogElement.prototype, "close", {
+  configurable: true,
+  value(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  },
+});
 
 describe("App smoke", () => {
   beforeEach(() => {
@@ -207,5 +221,47 @@ describe("App smoke", () => {
     localStorage.setItem(GRAPH_STORAGE_KEY, other);
     unmount();
     expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(other);
+  });
+  it("edits the real graph through the inspector with undo and autosave", async () => {
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Параметры нод" }));
+    const dialog = screen.getByRole("dialog", { name: "Параметры нод" });
+    fireEvent.change(within(dialog).getByLabelText("ТОНИКА"), { target: { value: "3" } });
+    expect(
+      screen.getByLabelText<HTMLSelectElement>("ТОНИКА", {
+        selector: '[data-node-id="scale"] select',
+      }).value,
+    ).toBe("3");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть параметры" }));
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(
+      screen.getByLabelText<HTMLSelectElement>("ТОНИКА", {
+        selector: '[data-node-id="scale"] select',
+      }).value,
+    ).toBe("2");
+    fireEvent.keyDown(window, { key: "y", code: "KeyY", ctrlKey: true });
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem(GRAPH_STORAGE_KEY) ?? "null")?.graph.nodes.find(
+          (n: { id: string }) => n.id === "scale",
+        ).params.root,
+      ).toBe("3"),
+    );
+    unmount();
+  });
+  it("cancels pending MIDI learn when the inspector closes", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Параметры нод" }));
+    const dialog = screen.getByRole("dialog", { name: "Параметры нод" });
+    const button = within(dialog).getByRole("button", { name: "MIDI-привязка: ТОНИКА" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть параметры" }));
+    fireEvent.click(screen.getByRole("button", { name: "Параметры нод" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "Параметры нод" }))
+        .getByRole("button", { name: "MIDI-привязка: ТОНИКА" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
   });
 });

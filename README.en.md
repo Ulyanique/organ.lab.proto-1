@@ -22,7 +22,8 @@ cable to remove it. Drag node headers to reposition them, drag empty canvas to
 pan, and use the mouse wheel or a two-finger pinch to zoom. Press **?** for
 in-app help. A right click, long press or keyboard context-menu key opens
 contextual actions; some toolbar actions are folded into **⋯** on narrow
-screens.
+screens. Choose **Параметры нод** in that menu to edit a node in an unscaled,
+larger control panel, or open **Параметры** from a node's context menu.
 
 The patch is saved in browser local storage. Export important patches to JSON:
 browser storage can be cleared. Unreadable or incompatible saved data is

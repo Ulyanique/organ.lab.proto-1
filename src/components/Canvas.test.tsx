@@ -253,7 +253,8 @@ describe("Canvas context menu", () => {
       clientY: 10,
     });
     const menu = screen.getByRole("menu");
-    // Down x3 = Дублировать (front, fit, duplicate).
+    // Down x4 = Дублировать (parameters, front, fit, duplicate).
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     fireEvent.keyDown(menu, { key: "ArrowDown" });

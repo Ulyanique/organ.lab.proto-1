@@ -42,6 +42,7 @@ function Slider({
       type="range"
       className="rng"
       aria-label={spec.label}
+      aria-valuetext={formatValue(spec, value)}
       style={{ ["--p" as string]: `${clamp(fill, 0, 1) * 100}%` }}
       min={log ? 0 : spec.min}
       max={log ? 1 : spec.max}
@@ -56,6 +57,8 @@ interface Props {
   spec: ParamSpec;
   value: ParamValue;
   onChange: (v: ParamValue) => void;
+  /** Large unscaled controls for the inspector. */
+  large?: boolean;
   /** Bound MIDI controller number, or null/undefined when unmapped (R23). */
   midiCc?: number | null;
   /** True while this row waits for a controller to learn. */
@@ -72,12 +75,13 @@ export const ParamRow = memo(function ParamRow({
   value,
   onChange,
   midiCc = null,
+  large = false,
   learning = false,
   onMidiToggle,
   onMidiClear,
 }: Props) {
   return (
-    <div className="flex items-center gap-2 px-2" style={{ height: ROW }}>
+    <div className="flex items-center gap-2 px-2" style={{ height: large ? 52 : ROW }}>
       <span className="w-[60px] shrink-0 truncate text-[9px] tracking-[0.12em] text-[#8a8a8a]">
         {spec.label}
       </span>
@@ -105,7 +109,9 @@ export const ParamRow = memo(function ParamRow({
       {onMidiToggle && (
         <button
           type="button"
-          className="flex h-4 w-3 shrink-0 items-center justify-center"
+          className={
+            large ? "inspector-midi" : "flex h-4 w-3 shrink-0 items-center justify-center"
+          }
           aria-label={`MIDI-привязка: ${spec.label}`}
           aria-pressed={learning}
           title={
@@ -121,15 +127,29 @@ export const ParamRow = memo(function ParamRow({
             onMidiClear?.();
           }}
         >
-          <span
-            className={`h-[5px] w-[5px] ${
-              learning
-                ? "animate-pulse bg-amber-300"
-                : midiCc !== null
-                  ? "bg-[#d8d8d8]"
-                  : "bg-[#2e2e2e]"
-            }`}
-          />
+          {large ? (
+            learning ? (
+              "…"
+            ) : midiCc !== null ? (
+              midiCc
+            ) : (
+              "M"
+            )
+          ) : (
+            <span
+              className={`h-[5px] w-[5px] ${learning ? "animate-pulse bg-amber-300" : midiCc !== null ? "bg-[#d8d8d8]" : "bg-[#2e2e2e]"}`}
+            />
+          )}
+        </button>
+      )}
+      {large && midiCc !== null && onMidiClear && (
+        <button
+          type="button"
+          className="inspector-clear"
+          aria-label={`Снять MIDI-привязку: ${spec.label}`}
+          onClick={onMidiClear}
+        >
+          ×
         </button>
       )}
     </div>

@@ -53,6 +53,11 @@ describe("ParamRow", () => {
     expect(screen.getByText("5.0с")).toBeTruthy();
   });
 
+  it("exposes the real value of logarithmic sliders to assistive technology", () => {
+    render(<ParamRow spec={log} value={2200} onChange={vi.fn()} />);
+    expect(screen.getByLabelText("ТЕМБР").getAttribute("aria-valuetext")).toBe("2.2кГц");
+  });
+
   it("reports changes as numbers", () => {
     const onChange = vi.fn();
     render(<ParamRow spec={linear} value={5} onChange={onChange} />);

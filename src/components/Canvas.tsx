@@ -67,6 +67,7 @@ interface Props {
   onDuplicate?: (id: string) => void;
   /** Expand a visual node into the large overlay view. */
   onExpand?: (id: string) => void;
+  onInspect?: (id: string) => void;
   /** Add a node of `type` at world coordinates (canvas context menu). */
   onAddNode?: (type: NodeType, x: number, y: number) => void;
   canUndo?: boolean;
@@ -125,6 +126,7 @@ export function Canvas({
   onDelete,
   onDuplicate,
   onExpand,
+  onInspect,
   onAddNode,
   canUndo = false,
   canRedo = false,
@@ -242,6 +244,9 @@ export function Canvas({
       if (!target) return;
       const nodeId = target.kind === "node" ? target.nodeId : null;
       switch (action) {
+        case "node.inspect":
+          if (nodeId) onInspect?.(nodeId);
+          break;
         case "node.front":
           if (nodeId) onBringToFront(nodeId);
           break;
@@ -261,6 +266,7 @@ export function Canvas({
           if (nodeId) onDelete(nodeId);
           else if (target.kind === "edge") onRemoveEdge(target.edgeId);
           break;
+        case "tool.inspect":
         case "tool.export":
         case "tool.import":
         case "tool.share":
@@ -304,6 +310,7 @@ export function Canvas({
       onDelete,
       onDuplicate,
       onExpand,
+      onInspect,
       onAddNode,
       toWorld,
       onRemoveEdge,

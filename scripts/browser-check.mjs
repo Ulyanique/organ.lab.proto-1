@@ -389,6 +389,128 @@ async function main() {
       );
       await context.close();
     }
+    // Unscaled editor remains usable even when the whole patch is a thumbnail.
+    for (const [width, height] of [
+      [320, 720],
+      [360, 780],
+      [780, 360],
+    ]) {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "organum.midi-map.v1",
+          JSON.stringify({ "orgB:bright": 74 }),
+        ),
+      );
+      await page.goto(url, { waitUntil: "load" });
+      await page.getByRole("button", { name: "Ещё" }).tap();
+      await page.getByRole("menuitem", { name: "Параметры нод" }).tap();
+      const dialog = page.getByRole("dialog", { name: "Параметры нод" });
+      await dialog.waitFor({ state: "visible" });
+      const bounds = await dialog.boundingBox();
+      check(
+        `${width}×${height}: inspector stays within viewport`,
+        !!bounds &&
+          bounds.x >= 0 &&
+          bounds.y >= 0 &&
+          bounds.x + bounds.width <= width + 0.5 &&
+          bounds.y + bounds.height <= height + 0.5,
+      );
+      check(
+        `${width}×${height}: inspector initial focus is node picker`,
+        await dialog.getByLabel("НОДА").evaluate((el) => el === document.activeElement),
+      );
+      await dialog.getByLabel("НОДА").selectOption("orgB");
+      const sizes = await dialog.evaluate((el) => ({
+        tooSmall: [...el.querySelectorAll("button, select, input")]
+          .map((n) => n.getBoundingClientRect())
+          .filter((r) => r.width < 43.5 || r.height < 43.5).length,
+        overflow: el.scrollWidth > el.clientWidth + 1,
+      }));
+      await page.screenshot({
+        path: join(artifactsDir, `inspector-${width}x${height}.png`),
+      });
+      check(
+        `${width}×${height}: inspector controls have 44×44 targets without horizontal overflow`,
+        sizes.tooSmall === 0 && !sizes.overflow,
+        `small: ${sizes.tooSmall}`,
+      );
+      await dialog.getByRole("button", { name: "Снять MIDI-привязку: ТЕМБР" }).click();
+      check(
+        `${width}×${height}: MIDI mapping can be cleared by touch`,
+        await page.evaluate(
+          () =>
+            !("orgB:bright" in JSON.parse(localStorage.getItem("organum.midi-map.v1"))),
+        ),
+      );
+      await dialog.getByLabel("РЕГИСТР", { exact: true }).selectOption("reed");
+      check(
+        `${width}×${height}: editor updates the original node`,
+        (await page
+          .locator('[data-node-id="orgB"] select[aria-label="РЕГИСТР"]')
+          .inputValue()) === "reed",
+      );
+      const lastControl = dialog.getByLabel("ГОЛОСА", { exact: true });
+      await lastControl.scrollIntoViewIfNeeded();
+      const visible = await lastControl.boundingBox();
+      check(
+        `${width}×${height}: long parameter list scrolls to last control`,
+        !!visible && visible.y >= 0 && visible.y + visible.height <= height + 1,
+      );
+      await page.waitForTimeout(400);
+      check(
+        `${width}×${height}: inspector edit autosaves`,
+        await page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("organum.graph.v3")).graph.nodes.find(
+              (n) => n.id === "orgB",
+            ).params.reg === "reed",
+        ),
+      );
+      await page.keyboard.press("Escape");
+      check(
+        `${width}×${height}: Escape closes editor and restores focus`,
+        (await dialog.count()) === 0 &&
+          (await page
+            .getByRole("button", { name: "Ещё" })
+            .evaluate((el) => el === document.activeElement)),
+      );
+      await context.close();
+    }
+    {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+      });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "load" });
+      await page
+        .locator('[data-node-id="orgB"]')
+        .click({ button: "right", position: { x: 8, y: 6 } });
+      await page.getByRole("menuitem", { name: "Параметры", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Параметры нод" });
+      check(
+        "inspector: node menu selects the exact node",
+        (await dialog.getByLabel("НОДА").inputValue()) === "orgB",
+      );
+      for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+      check(
+        "inspector: keyboard focus remains in the modal",
+        await dialog.evaluate((el) => el.contains(document.activeElement)),
+      );
+      await page.keyboard.press("Escape");
+      check(
+        "inspector: focus returns to the selected node",
+        await page
+          .locator('[data-node-id="orgB"]')
+          .evaluate((el) => el === document.activeElement),
+      );
+      await context.close();
+    }
     // Actual touch/pen-style gestures: long holds must not fire the tap action.
     {
       const context = await browser.newContext({

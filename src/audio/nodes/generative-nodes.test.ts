@@ -92,6 +92,108 @@ describe("MelodyRuntimeNode.tick", () => {
     expect(eng.notifies.length).toBeGreaterThan(0);
   });
 
+  it("relates main note duration to the actual rhythmic slot and legato", () => {
+    const run = (cell: number, rhythm: number, hold: number, intensity: number) => {
+      const eng = makeStubEngine(3);
+      eng.rng = () => 0.5;
+      const sc = fakeScale();
+      sc.intensity = intensity;
+      eng.scaleResult = sc;
+      const node = createNode("melody", 0, 0, "mel");
+      node.params = { ...node.params, rest: 0, pace: 1, rhythm, hold };
+      const rt = new MelodyRuntimeNode(eng, node);
+      rt.motifSteps = [0];
+      rt.rhythmCell = [cell];
+      rt.tick(5.01);
+      const note = eng.emits[0]!;
+      return { duration: note.ev.dur, gap: rt.next - note.t };
+    };
+    for (const rhythm of [0, 0.5, 1]) {
+      for (const cell of [0.25, 1, 2]) {
+        for (const intensity of [0, 1]) {
+          const short = run(cell, rhythm, 0.6, intensity);
+          const long = run(cell, rhythm, 3, intensity);
+          // rng=0.5 gives articulation 1.1; long legato can overlap.
+          expect(short.duration / short.gap).toBeCloseTo(0.6 * 1.1);
+          expect(long.duration / long.gap).toBeCloseTo(3 * 1.1);
+          expect(long.duration).toBeGreaterThan(long.gap);
+        }
+      }
+    }
+    expect(run(0.25, 1, 1, 0.5).duration).toBeLessThan(run(2, 1, 1, 0.5).duration);
+  });
+
+  it.each(["phrase", "cadence", "both"])(
+    "leaves a planned opening at a %s boundary without starting an answer there",
+    (boundary) => {
+      const eng = makeStubEngine(3);
+      eng.rng = () => 0.25; // would start a countervoice in development
+      const sc = fakeScale();
+      sc.section = "development";
+      eng.scaleResult = sc;
+      const node = createNode("melody", 0, 0, "mel");
+      node.params = { ...node.params, rest: 0, pace: 1, rhythm: 1, hold: 3 };
+      const rt = new MelodyRuntimeNode(eng, node);
+      rt.lastSection = "development";
+      rt.lastMelodyPos = 2;
+      rt.motifSteps = [0];
+      rt.rhythmCell = [2];
+      rt.count = boundary === "cadence" ? 0 : 4;
+      rt.lastPhrasePos = boundary === "phrase" ? 0 : 7;
+      vi.spyOn(rt, "refreshMotif").mockImplementation(() => {});
+      rt.tick(5.01);
+      expect(eng.emits).toHaveLength(1);
+      const note = eng.emits[0]!;
+      expect(note.ev.dur).toBeCloseTo((rt.next - note.t) * 0.75);
+      expect(rt.next - (note.t + note.ev.dur)).toBeGreaterThan(0);
+      expect(rt.lastMelodyPos).not.toBeNull();
+    },
+  );
+
+  it("allows an answer on an ordinary development note, but does not lengthen a short phrase ending", () => {
+    const eng = makeStubEngine(3);
+    eng.rng = () => 0.25;
+    const sc = fakeScale();
+    sc.section = "development";
+    eng.scaleResult = sc;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, pace: 1, rhythm: 1, hold: 0.6 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.lastSection = "development";
+    rt.lastMelodyPos = 2;
+    rt.motifSteps = [0];
+    rt.rhythmCell = [1, 1];
+    rt.tick(5.01);
+    expect(eng.emits).toHaveLength(2);
+    expect(eng.emits[1]!.t).toBeGreaterThan(eng.emits[0]!.t);
+    const duration = eng.emits[0]!.ev.dur;
+    rt.count = 4;
+    rt.counterCooldown = 0;
+    const next = rt.next;
+    rt.tick(next + 0.01);
+    expect(eng.emits).toHaveLength(3);
+    expect(eng.emits[2]!.ev.dur).toBeCloseTo(duration);
+    expect(eng.emits[2]!.ev.dur).toBeLessThan((rt.next - next) * 0.75);
+  });
+
+  it("keeps counterpoint on ordinary notes and keeps complete event sequences seeded", () => {
+    const run = () => {
+      const eng = makeStubEngine(17);
+      const sc = fakeScale();
+      sc.section = "development";
+      eng.scaleResult = sc;
+      const node = createNode("melody", 0, 0, "mel");
+      node.params = { ...node.params, rest: 0, pace: 1, rhythm: 1, hold: 2 };
+      const rt = new MelodyRuntimeNode(eng, node);
+      rt.tick(100);
+      return eng.emits;
+    };
+    const events = run();
+    expect(events.length).toBeGreaterThan(20);
+    expect(events.some(({ ev }) => ev.vel < 0.4)).toBe(true);
+    expect(run()).toEqual(events);
+  });
+
   it("shapes actual melody events and tracks leaps across rests and range changes", () => {
     const eng = makeStubEngine(31);
     eng.scaleResult = fakeScale();

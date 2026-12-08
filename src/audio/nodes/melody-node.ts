@@ -157,13 +157,19 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
    * It is an imitation, not a new random line, and a cooldown keeps it
    * sparse — a colour, not a second melody generator.
    */
-  maybeCounterpoint(sc: ScaleLike, t: number, pace: number, vel: number): void {
+  maybeCounterpoint(
+    sc: ScaleLike,
+    t: number,
+    pace: number,
+    vel: number,
+    allow: boolean,
+  ): void {
     if (this.counterCooldown > 0) {
       this.counterCooldown--;
       return;
     }
     const section = sc.section;
-    if (section !== "development" && section !== "return") return;
+    if (!allow || (section !== "development" && section !== "return")) return;
     if (this.lastMelodyPos === null || this.eng.rng() >= 0.5) return;
     const pos = this.lastMelodyPos + (section === "return" ? 4 : -3);
     const midi = sc.midi(pos + 7 * num(this.params, "octave"));
@@ -239,6 +245,10 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
             (sc.section === "calm" ? 0.18 : sc.section === "climax" ? -0.08 : 0),
         ),
       );
+      // Choose the note first, but emit after its rhythmic gap is known so
+      // short cells get short notes and phrase endings leave room to breathe.
+      let note: { midi: number; pos: number; vel: number; articulation: number } | null =
+        null;
       if (this.eng.rng() >= rest) {
         if (this.motifSteps.length === 0)
           this.refreshMotif(chordDegree, sc.section, chordTones);
@@ -256,42 +266,41 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
         this.lastMelodyInterval =
           this.lastMelodyPos === null ? 0 : pos - this.lastMelodyPos;
         const midi = sc.midi(pos + 7 * num(p, "octave"));
-        // Downbeat accent, deepened by rhythm amount and the shared arc.
         const accent = 1 + (rhythmAccent(slot) - 1) * rhythmAmt * sc.intensity;
         const vel =
           num(p, "level") *
           rnd(this.eng.rng, 0.7, 1.2) *
           (0.6 + 0.6 * sc.intensity) *
           accent;
-        this.eng.emit(
-          this.node.id,
-          {
-            midi,
-            dur: pace * num(p, "hold") * rnd(this.eng.rng, 0.8, 1.4),
-            vel,
-          },
-          t,
-        );
-        this.eng.notify(this.node.id, noteName(midi), t);
-        this.maybeCounterpoint(sc, t, pace, vel);
-        this.lastMelodyPos = pos;
+        note = { midi, pos, vel, articulation: rnd(this.eng.rng, 0.8, 1.4) };
       }
       const density = (1.2 - 0.55 * sc.intensity) * movementDensity(sc.section);
-      let gap: number;
+      let baseGap: number;
       if (rhythmAmt > 0) {
         const cellVal = this.rhythmCell[slot] ?? 1;
-        gap =
+        baseGap =
           pace *
           (1 + (cellVal - 1) * rhythmAmt) *
           rnd(this.eng.rng, 0.92, 1.08) *
           density;
       } else {
-        gap = pace * rnd(this.eng.rng, 0.55, 1.45) * density;
+        baseGap = pace * rnd(this.eng.rng, 0.55, 1.45) * density;
+      }
+      const phraseEnd = this.count % this.phrase === 0;
+      let gap = baseGap;
+      if (breath) gap += pace * rnd(this.eng.rng, 1.5, 3.5);
+      if (phraseEnd) gap += pace * rnd(this.eng.rng, 1.5, 4);
+      if (note) {
+        const held = baseGap * num(p, "hold") * note.articulation;
+        const dur = breath || phraseEnd ? Math.min(held, gap * 0.75) : held;
+        this.eng.emit(this.node.id, { midi: note.midi, dur, vel: note.vel }, t);
+        this.eng.notify(this.node.id, noteName(note.midi), t);
+        // An answer on the final note could fill the intended phrase breath.
+        this.maybeCounterpoint(sc, t, pace, note.vel, !breath && !phraseEnd);
+        this.lastMelodyPos = note.pos;
       }
       this.rhythmIdx++;
-      if (breath) gap += pace * rnd(this.eng.rng, 1.5, 3.5);
-      if (this.count % this.phrase === 0) {
-        gap += pace * rnd(this.eng.rng, 1.5, 4);
+      if (phraseEnd) {
         this.phrase = 4 + Math.floor(this.eng.rng() * 6);
         this.refreshMotif(chordDegree, sc.section, chordTones);
       }

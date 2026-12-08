@@ -71,6 +71,7 @@ export function ContextMenu({ state, items, onSelect, onClose }: Props) {
       // A separate layer swallows the next click so the menu closes without
       // also triggering a canvas action underneath.
       onPointerDown={(e) => {
+        e.stopPropagation();
         if (e.target === e.currentTarget) onClose();
       }}
       onContextMenu={(e) => {

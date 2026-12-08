@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import { useLongPress } from "../../hooks/useLongPress";
 import { engine } from "../../audio/engine";
 import { NODE_DEFS } from "../../core/graph/node-defs";
 import { FOOT, HEAD, NODE_W, VISUAL_H } from "../../core/graph/layout";
@@ -60,6 +61,7 @@ export const NodeView = memo(function NodeView({
   const def = NODE_DEFS[node.type];
   const dot = useRef<HTMLSpanElement>(null);
   const status = useRef<HTMLDivElement>(null);
+  const hold = useLongPress();
 
   useEffect(() => {
     let timer: number | undefined;
@@ -99,30 +101,19 @@ export const NodeView = memo(function NodeView({
       aria-label={def.title}
       data-node-id={node.id}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        // Touch/pen: hold to open the node menu. A mouse does not need this
-        // (right click and the Focus key already work), and a press that
-        // turns into a drag must not open it, so both paths are cancelled.
-        if (e.pointerType === "mouse") return;
+        // Interactive controls and ports own their gestures; a stationary
+        // slider or button press must never open the node menu.
+        if (
+          (e.target as Element).closest(
+            "button, input, select, textarea, [data-in], [data-out]",
+          )
+        )
+          return;
+        if (!onLongPress) return;
         const { clientX, clientY } = e;
-        const cancel = () => {
-          window.clearTimeout(timer);
-          window.removeEventListener("pointerup", cancel);
-          window.removeEventListener("pointercancel", cancel);
-          window.removeEventListener("pointermove", cancel);
-        };
-        const timer = window.setTimeout(() => {
-          cancel();
-          onLongPress?.(clientX, clientY);
-        }, 550);
-        window.addEventListener("pointerup", cancel);
-        window.addEventListener("pointercancel", cancel);
-        window.addEventListener("pointermove", (ev) => {
-          if (Math.abs(ev.clientX - clientX) > 6 || Math.abs(ev.clientY - clientY) > 6) {
-            cancel();
-          }
-        });
+        hold.start(e, () => onLongPress(clientX, clientY));
       }}
+      onClickCapture={hold.onClickCapture}
       onContextMenu={(e) => {
         // Long press on Android/Chrome fires a native context menu; the
         // canvas replaces it with ours.

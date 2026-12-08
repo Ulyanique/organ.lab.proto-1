@@ -214,11 +214,19 @@ async function main() {
       // pointer handler (correctly) stops the press from starting a drag.
       let cdp = null;
       if (touch) {
+        // In very short landscape the overview shrinks controls below a
+        // usable touch target; zoom before interacting with an individual node.
+        if (fit.k < 0.1) {
+          for (let i = 0; i < 7; i++)
+            await page.getByRole("button", { name: "Увеличить" }).click();
+        }
         const box = await page.locator("[data-node-id]").first().boundingBox();
         cdp = await context.newCDPSession(page);
         await cdp.send("Input.dispatchTouchEvent", {
           type: "touchStart",
-          touchPoints: [{ x: box.x + 12, y: box.y + 4 }],
+          touchPoints: [
+            { x: box.x + box.width * 0.25, y: box.y + Math.min(4, box.width * 0.05) },
+          ],
         });
         const opened = await page
           .getByRole("menu")
@@ -234,7 +242,10 @@ async function main() {
         );
       }
       // Measure before the touch ends: releasing a long press may dismiss it.
-      const menuBox = await page.getByRole("menu").boundingBox();
+      const menuBox = await page
+        .getByRole("menu")
+        .boundingBox({ timeout: 1000 })
+        .catch(() => null);
       check(
         `${label}: menu fits the viewport`,
         !!menuBox &&
@@ -375,6 +386,51 @@ async function main() {
         await page.evaluate(
           () => JSON.parse(localStorage.getItem("organum.graph.v3")).version === 3,
         ),
+      );
+      await context.close();
+    }
+    // Actual touch/pen-style gestures: long holds must not fire the tap action.
+    {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "load" });
+      const cdp = await context.newCDPSession(page);
+      const slider = page.locator('[data-node-id="scale"] input[type="range"]').first();
+      const sliderBox = await slider.boundingBox();
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [
+          { x: sliderBox.x + sliderBox.width / 2, y: sliderBox.y + sliderBox.height / 2 },
+        ],
+      });
+      await page.waitForTimeout(650);
+      check(
+        "touch: holding a node slider does not open the node menu",
+        (await page.getByRole("menu").count()) === 0,
+      );
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const help = page.getByRole("button", { name: "?", exact: true });
+      const box = await help.boundingBox();
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+      });
+      await page.getByRole("menu").waitFor({ state: "visible" });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(100);
+      check(
+        "touch: holding Help does not also open the help dialog",
+        (await page.getByRole("dialog").count()) === 0,
+      );
+      if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
+      await help.tap();
+      check(
+        "touch: a normal tap still opens Help",
+        await page.getByRole("dialog").isVisible(),
       );
       await context.close();
     }

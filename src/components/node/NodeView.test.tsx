@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
 import { NodeView } from "./NodeView";
@@ -69,5 +69,48 @@ describe("NodeView", () => {
     renderNode("scale");
     expect(document.querySelector("[data-in]")).toBeNull();
     expect(document.querySelector("[data-out]")).toBeTruthy();
+  });
+  it("does not open node actions while holding a parameter control", () => {
+    vi.useFakeTimers();
+    try {
+      const onLongPress = vi.fn();
+      const handlers = {
+        onHeaderDown: vi.fn(),
+        onPortDown: vi.fn(),
+        onParam: vi.fn(),
+        onDelete: vi.fn(),
+        onFocusNode: vi.fn(),
+        onBlurNode: vi.fn(),
+      };
+      render(
+        <NodeView
+          node={createNode("scale", 0, 0, "scale")}
+          wireType={null}
+          running={false}
+          focused={false}
+          onLongPress={onLongPress}
+          onMidiToggle={vi.fn()}
+          {...handlers}
+        />,
+      );
+      for (const control of [
+        screen.getByLabelText("ТОНИКА"),
+        screen.getByLabelText("MIDI-привязка: ТОНИКА"),
+      ]) {
+        fireEvent.pointerDown(control, {
+          pointerType: "touch",
+          isPrimary: true,
+          pointerId: 1,
+          button: 0,
+        });
+        act(() => {
+          vi.advanceTimersByTime(600);
+        });
+        fireEvent.pointerUp(window, { pointerId: 1 });
+      }
+      expect(onLongPress).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

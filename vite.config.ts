@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: "es2022",
+    // Better gzip headroom for the self-contained production app.
+    minify: "terser",
   },
   test: {
     environment: "jsdom",

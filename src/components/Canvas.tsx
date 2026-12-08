@@ -409,6 +409,7 @@ export function Canvas({
     if (!el) return;
 
     const beginPinch = () => {
+      cancelLongPress();
       const pts = [...pointers.current.values()];
       if (pts.length < 2) return;
       const r = el.getBoundingClientRect();
@@ -429,6 +430,9 @@ export function Canvas({
     };
 
     const move = (e: PointerEvent) => {
+      const lp = longPress.current;
+      if (lp && (Math.abs(e.clientX - lp.x) > 6 || Math.abs(e.clientY - lp.y) > 6))
+        cancelLongPress();
       if (pointers.current.has(e.pointerId)) {
         pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
@@ -472,6 +476,7 @@ export function Canvas({
     };
 
     const up = (e: PointerEvent) => {
+      cancelLongPress();
       pointers.current.delete(e.pointerId);
       if (pointers.current.size < 2) pinch.current = null;
       const it = inter.current;
@@ -494,12 +499,13 @@ export function Canvas({
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
+      cancelLongPress();
       el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, [onMoveNode, onConnect, toWorld]);
+  }, [onMoveNode, onConnect, toWorld, cancelLongPress]);
 
   const onHeaderDown = useCallback(
     (id: string, e: React.PointerEvent) => {
@@ -593,18 +599,10 @@ export function Canvas({
       }}
       onPointerDown={(e) => {
         onCanvasDown(e);
-        // Long press anywhere (canvas background): the touch path to the
-        // canvas menu. Cancelled by a real drag in the pointer-move handler.
-        if (e.button === 0) startLongPress({ kind: "canvas" }, e.clientX, e.clientY);
+        // A mouse uses right click; two fingers belong to pinch, not a hold.
+        if (e.pointerType !== "mouse" && e.button === 0 && pointers.current.size < 2)
+          startLongPress({ kind: "canvas" }, e.clientX, e.clientY);
       }}
-      onPointerMove={(e) => {
-        const lp = longPress.current;
-        if (lp && (Math.abs(e.clientX - lp.x) > 6 || Math.abs(e.clientY - lp.y) > 6)) {
-          cancelLongPress();
-        }
-      }}
-      onPointerUp={cancelLongPress}
-      onPointerCancel={cancelLongPress}
       onWheel={onWheel}
       onContextMenu={(e) => {
         e.preventDefault();

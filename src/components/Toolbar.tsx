@@ -4,6 +4,7 @@ import { PRESETS } from "@/core/graph/presets";
 import type { Graph } from "@/core/graph/types";
 import { downloadTextFile } from "@/lib/download";
 import { serializeGraph } from "@/core/graph/persistence";
+import { useLongPress } from "@/hooks/useLongPress";
 import { TOOL_ACTION_EVENT } from "@/lib/context-menu";
 
 interface ToolbarProps {
@@ -35,6 +36,7 @@ export function Toolbar({
   onMenu,
 }: ToolbarProps) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const hold = useLongPress();
   const [notice, setNotice] = useState<Notice>(null);
 
   const show = (kind: "ok" | "error", text: string) => {
@@ -119,13 +121,11 @@ export function Toolbar({
       onMenu?.(tool, e.currentTarget);
     },
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType === "mouse" || e.button !== 0) return;
+      if (!onMenu) return;
       const el = e.currentTarget;
-      const timer = window.setTimeout(() => onMenu?.(tool, el), 550);
-      const cancel = () => window.clearTimeout(timer);
-      window.addEventListener("pointerup", cancel, { once: true });
-      window.addEventListener("pointercancel", cancel, { once: true });
+      hold.start(e, () => onMenu(tool, el));
     },
+    onClickCapture: hold.onClickCapture,
   });
 
   return (

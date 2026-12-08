@@ -281,12 +281,14 @@ describe("Canvas context menu", () => {
         clientX: 90,
         clientY: 90,
         pointerType: "touch",
+        isPrimary: true,
       });
       fireEvent.pointerUp(node, {
         button: 0,
         clientX: 90,
         clientY: 90,
         pointerType: "touch",
+        isPrimary: true,
       });
       act(() => void vi.advanceTimersByTime(600));
       expect(screen.queryByRole("menu")).toBeNull();
@@ -295,6 +297,7 @@ describe("Canvas context menu", () => {
         clientX: 90,
         clientY: 90,
         pointerType: "touch",
+        isPrimary: true,
       });
       act(() => void vi.advanceTimersByTime(600));
       expect(screen.getByRole("menu")).toBeTruthy();
@@ -313,10 +316,74 @@ describe("Canvas context menu", () => {
         clientX: 90,
         clientY: 90,
         pointerType: "touch",
+        isPrimary: true,
       });
-      fireEvent.pointerMove(window, { clientX: 160, clientY: 160, pointerType: "touch" });
+      fireEvent.pointerMove(window, {
+        clientX: 160,
+        clientY: 160,
+        pointerType: "touch",
+        isPrimary: true,
+      });
       act(() => void vi.advanceTimersByTime(600));
       expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not open the background menu after a mouse hold or a released touch outside the canvas", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = mount();
+      const canvas = container.firstElementChild as HTMLElement;
+      fireEvent.pointerDown(canvas, { pointerType: "mouse", pointerId: 1, button: 0 });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      fireEvent.pointerDown(canvas, {
+        pointerType: "touch",
+        isPrimary: true,
+        pointerId: 2,
+        button: 0,
+      });
+      fireEvent.pointerUp(window, { pointerId: 2 });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a background long press when a second finger starts a pinch", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = mount();
+      const canvas = container.firstElementChild as HTMLElement;
+      fireEvent.pointerDown(canvas, {
+        pointerType: "touch",
+        isPrimary: true,
+        pointerId: 1,
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+      });
+      fireEvent.pointerDown(canvas, {
+        pointerType: "touch",
+        isPrimary: false,
+        pointerId: 2,
+        button: 0,
+        clientX: 30,
+        clientY: 30,
+      });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      fireEvent.pointerUp(window, { pointerId: 2 });
     } finally {
       vi.useRealTimers();
     }

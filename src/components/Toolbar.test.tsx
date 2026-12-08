@@ -121,9 +121,54 @@ describe("Toolbar context menus", () => {
       fireEvent.pointerDown(help, { pointerType: "mouse", button: 0 });
       vi.advanceTimersByTime(700);
       expect(onMenu).not.toHaveBeenCalled();
-      fireEvent.pointerDown(help, { pointerType: "touch", button: 0 });
+      fireEvent.pointerDown(help, { pointerType: "touch", isPrimary: true, button: 0 });
       vi.advanceTimersByTime(700);
       expect(onMenu).toHaveBeenCalledWith("help", help);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not fire the primary toolbar action when a long press opens its menu", () => {
+    vi.useFakeTimers();
+    try {
+      const { onHelp, onMenu } = mount();
+      const help = screen.getByRole("button", { name: "?" });
+      fireEvent.pointerDown(help, {
+        pointerType: "touch",
+        isPrimary: true,
+        pointerId: 1,
+        button: 0,
+      });
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      fireEvent.click(help);
+      expect(onMenu).toHaveBeenCalledTimes(1);
+      expect(onHelp).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      fireEvent.click(help);
+      expect(onHelp).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels toolbar holds after dragging", () => {
+    vi.useFakeTimers();
+    try {
+      const { onMenu } = mount();
+      const help = screen.getByRole("button", { name: "?" });
+      fireEvent.pointerDown(help, {
+        pointerType: "touch",
+        isPrimary: true,
+        pointerId: 1,
+        button: 0,
+        clientX: 20,
+        clientY: 20,
+      });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 40, clientY: 20 });
+      vi.advanceTimersByTime(600);
+      expect(onMenu).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

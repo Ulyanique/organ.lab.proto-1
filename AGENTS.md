@@ -63,7 +63,9 @@ core ← hooks ← components ← app
    задокументированных исключений: `NodeView` (подписка на статус) и `Scope`
    (анализатор). Новое взаимодействие с аудио — через хуки/пропсы.
 4. Циклические импорты запрещены. Общие типы живут в `types.ts` своих слоёв.
-5. `localStorage` — только через `core/graph/persistence.ts`.
+5. Граф в `localStorage` сохраняется через `core/graph/persistence.ts`.
+   Пользовательские MIDI-настройки хранятся отдельно: `lib/midi-learn.ts`
+   и `hooks/useMidiOut.ts`; не включайте их в экспорт патча.
 6. Случайность в рантайм-нодах — только через `eng.rng()` (в тестах сидируется).
    `Math.random` в `audio/nodes/*` запрещён; в чистом ядре — через параметр `Rng`.
 
@@ -102,7 +104,8 @@ core ← hooks ← components ← app
 - Кабели и карты нод считаются в `useMemo` по графу; `NodeView`, `ParamRow`,
   `CableLayer`, `TopBar`, `Footer` мемоизированы.
 - Сигнатуры параметров движка кешируются `WeakMap` по идентичности объекта.
-- Следите за размером: JS gzip ≈ 74 КБ. Бюджет — 100 КБ (см. ROADMAP).
+- Следите за размером: `npm run check:bundle` измеряет gzip JS в KiB.
+  Бюджет — 100 KiB (см. ROADMAP).
 
 ## Экосистема LABS (обязательно)
 

@@ -245,6 +245,13 @@ describe("OrganRuntimeNode click hardening (release 13)", () => {
     expect(rt.voices).toHaveLength(5); // new voice played…
     expect(rt.voices[0]?.stolen).toBe(true); // …oldest is fading out
     expect(rt.voices[0]?.gain.gain.value).toBe(0);
+    const gain = rt.voices[0]?.gain as unknown as FakeGainNode;
+    expect(gain.gain.events).toContainEqual({
+      method: "setTargetAtTime",
+      value: 0,
+      time: 0,
+      tau: 0.012,
+    });
     expect(rt.voices[1]?.stolen).toBe(false);
   });
 
@@ -742,6 +749,49 @@ describe("OrganRuntimeNode quality and voice ceiling (release 16)", () => {
     const sounding = rt.voices.filter((v) => !v.stolen);
     expect(sounding.length).toBeLessThanOrEqual(4);
     expect(rt.voices.some((v) => v.stolen)).toBe(true);
+  });
+
+  it("steals only one allocated voice per new note at the voice ceiling", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, voices: 4 };
+    const rt = new OrganRuntimeNode(eng, node);
+    for (let i = 0; i < 12; i++) {
+      rt.receive({ midi: 60 + i, dur: 5, vel: 1 }, 0);
+      expect(rt.voices.filter((voice) => !voice.stolen)).toHaveLength(Math.min(i + 1, 4));
+      expect(rt.voices.filter((voice) => voice.stolen)).toHaveLength(Math.max(i - 3, 0));
+      expect(rt.oscLoad).toBe(
+        rt.voices
+          .filter((voice) => !voice.stolen)
+          .reduce((sum, voice) => sum + voice.cost, 0),
+      );
+    }
+    // End all fading voices after further allocations: no double subtraction.
+    for (const voice of [...rt.voices].filter((v) => v.stolen))
+      for (const osc of voice.oscillators) osc.onended?.(new Event("ended"));
+    expect(rt.active).toBe(4);
+    expect(rt.voices).toHaveLength(4);
+    expect(rt.oscLoad).toBe(rt.voices.reduce((sum, voice) => sum + voice.cost, 0));
+    rt.dispose();
+    expect(rt.active).toBe(0);
+    expect(rt.oscLoad).toBe(0);
+  });
+
+  it("waits for natural endings after a voice cap is lowered below existing allocation", () => {
+    const eng = makeStubEngine();
+    const node = createNode("organ", 0, 0, "o");
+    node.params = { ...node.params, reg: "diapason", chorus: 0, voices: 8 };
+    const rt = new OrganRuntimeNode(eng, node);
+    for (let i = 0; i < 6; i++) rt.receive({ midi: 60 + i, dur: 5, vel: 1 }, 0);
+    rt.update({ ...node.params, voices: 4 });
+    rt.receive({ midi: 80, dur: 5, vel: 1 }, 0);
+    expect(rt.voices).toHaveLength(6);
+    expect(rt.voices.every((voice) => !voice.stolen)).toBe(true);
+    for (const voice of rt.voices.slice(0, 2))
+      for (const osc of voice.oscillators) osc.onended?.(new Event("ended"));
+    rt.receive({ midi: 80, dur: 5, vel: 1 }, 0);
+    expect(rt.voices.filter((voice) => !voice.stolen)).toHaveLength(4);
+    expect(rt.voices.filter((voice) => voice.stolen)).toHaveLength(1);
   });
 
   it("АВТО steps down at once on overload and up only after calm checks", () => {

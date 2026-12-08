@@ -106,7 +106,7 @@ export const REGISTRATION_RANKS: Record<string, readonly RankSpec[]> = {
   tutti: [REED_RANK, ...MIXTURE_RANKS],
 };
 
-/** Hard cap on simultaneously sounding voices per organ node. */
+/** Default limit on allocated (non-stolen) voices per organ node. */
 export const MAX_VOICES = 30;
 
 /**
@@ -116,8 +116,9 @@ export const MAX_VOICES = 30;
  * modest hardware and the result is dropouts — clicks. Overflowing
  * voices are stolen with a fade (release 13), never cut mid-flight.
  * The factory patch peaks far below this (~250 measured); the cap binds
- * only extreme user patches, where it trades a little density for a
- * click-free render thread.
+ * only extreme user patches, where it trades density for reduced load.
+ * Fading voices temporarily remain on the audio thread; this is not a
+ * guarantee against dropouts or clicks.
  */
 export const MAX_OSCILLATORS = 384;
 
@@ -929,16 +930,19 @@ export class OrganRuntimeNode extends BaseRuntimeNode {
     );
     const estCopies = num(p, "chorus") * 0.4 > 0.01 ? copySet.size * 2 : 0;
     const estOsc = partials.length + estCopies + 1;
-    // Over a cap: steal the oldest voice (40 ms fade) instead of
-    // refusing, up to a few times; refuse only when nothing can fade.
+    // Active includes voices still fading after a steal. Count only allocated
+    // voices against the cap, otherwise one new note steals up to four voices
+    // while waiting for onended callbacks. Those fades still count as active
+    // for wind/diagnostics and may briefly exceed the physical budget.
+    let allocated = this.active - this.voices.filter((v) => v.stolen).length;
+    // When a user lowers the cap below the current allocation, let existing
+    // voices finish rather than abruptly emptying the texture in one tick.
+    if (allocated > voiceCap) return;
     let guard = 0;
-    while (
-      (this.active >= voiceCap || (this.active >= 4 && this.oscLoad + estOsc > q.osc)) &&
-      guard++ < 4
-    ) {
-      if (!this.stealOldest(c.currentTime)) return;
+    while (allocated >= voiceCap || (allocated >= 4 && this.oscLoad + estOsc > q.osc)) {
+      if (guard++ >= 4 || !this.stealOldest(c.currentTime)) return;
+      allocated--;
     }
-    if (this.active >= 4 && this.oscLoad + estOsc > q.osc) return;
     // Click hardening: the engine schedules 2.4 s ahead; if the main
     // thread stalls, t lands in the past and envelopes would start at
     // peak instantly — a click. Never start a voice in the past.

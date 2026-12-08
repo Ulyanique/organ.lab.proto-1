@@ -21,6 +21,7 @@
     "labs:check": "node scripts/labs-sync-check.mjs",
     "test:browser": "npm run build && node scripts/browser-check.mjs",
     "test:cross-browser": "npm run build && node scripts/cross-browser-check.mjs",
+    "test:organ-voices": "node scripts/organ-voice-check.mjs",
     "check:bundle": "npm run build && node scripts/check-bundle.mjs",
     "stress": "node scripts/stress-check.mjs",
     "stress:browser": "npm run build && node scripts/stress-check.mjs --browser",

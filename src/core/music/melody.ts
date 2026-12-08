@@ -11,6 +11,8 @@ export interface MelodyPickOptions {
   /** Degree of the currently sounding chord (0–6). */
   chordDegree: number;
   rng: Rng;
+  /** Actual chord scale degrees; [] means no known chord. */
+  chordTones?: readonly number[];
 }
 
 /**
@@ -25,8 +27,9 @@ export function pickMelodyPosition({
   range,
   chordDegree,
   rng,
+  chordTones = [chordDegree, chordDegree + 2, chordDegree + 4],
 }: MelodyPickOptions): number {
-  const chordTones = [chordDegree % 7, (chordDegree + 2) % 7, (chordDegree + 4) % 7];
+  const degrees = chordTones.map((v) => ((v % 7) + 7) % 7);
   const candidates: number[] = [];
   const weights: number[] = [];
   for (let step = -4; step <= 4; step++) {
@@ -34,7 +37,7 @@ export function pickMelodyPosition({
     let w = MELODY_STEP_WEIGHTS[Math.abs(step)] ?? 0.4;
     if (pos < 0 || pos > range) w *= 0.03;
     const degree = ((pos % 7) + 7) % 7;
-    if (chordTones.includes(degree)) w *= 3;
+    if (degrees.includes(degree)) w *= 3;
     if (degree === 0) w *= 1.4;
     const centre = (pos - range / 2) / (range * 0.7);
     w *= Math.exp(-centre * centre);
@@ -164,13 +167,13 @@ export function rhythmAccent(index: number): number {
   return index === 0 ? 1.3 : 1;
 }
 
-/** Nearest position to `pos` whose scale degree is a tone of the chord. */
-export function nearestChordTone(pos: number, chordDegree: number): number {
-  const tones = new Set([
-    ((chordDegree % 7) + 7) % 7,
-    (((chordDegree + 2) % 7) + 7) % 7,
-    (((chordDegree + 4) % 7) + 7) % 7,
-  ]);
+/** Nearest position whose scale degree is in the supplied voicing (or triad). */
+export function nearestChordTone(
+  pos: number,
+  chordDegree: number,
+  chordTones: readonly number[] = [chordDegree, chordDegree + 2, chordDegree + 4],
+): number {
+  const tones = new Set(chordTones.map((v) => ((v % 7) + 7) % 7));
   for (let d = 0; d <= 7; d++) {
     for (const cand of d === 0 ? [pos] : [pos - d, pos + d]) {
       const degree = ((cand % 7) + 7) % 7;

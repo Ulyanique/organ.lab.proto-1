@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
 import { makeStubEngine, type StubEngine } from "../../../tests/helpers/fake-audio";
 import type { ScaleLike } from "../types";
+import { HarmonyTimeline } from "../harmony-timeline";
 import { ChordsRuntimeNode } from "./chords-node";
 import { MelodyRuntimeNode } from "./melody-node";
 import { PedalRuntimeNode } from "./pedal-node";
 
-function fakeScale(): ScaleLike {
+function fakeScale(): ScaleLike & { chordDeg: number; phrasePos: number } {
+  const timeline = new HarmonyTimeline();
   return {
     chordDeg: 2,
     phrasePos: 0,
@@ -16,6 +18,18 @@ function fakeScale(): ScaleLike {
     sectionPos: 0,
     midi: (degree: number) => 48 + degree,
     label: () => "C ФРИГИЙСКИЙ",
+    harmonyAt(time) {
+      return (
+        timeline.at(time) ?? {
+          degree: this.chordDeg,
+          phrasePos: this.phrasePos,
+          tones: [this.chordDeg, this.chordDeg + 2, this.chordDeg + 4],
+        }
+      );
+    },
+    scheduleHarmony(source, time, harmony) {
+      timeline.schedule(source, time, harmony, 0);
+    },
   };
 }
 
@@ -29,10 +43,8 @@ describe("ChordsRuntimeNode.tick", () => {
     expect(eng.emits.length).toBe(4);
     expect(eng.emits[0]?.ev.midi).toBe(48 + 7 * 1); // degree 0 + octave base
     expect(eng.notifies.some((n) => n.msg.startsWith("I ·"))).toBe(true);
-    // chordDeg update was scheduled via eng.at()
-    expect(eng.scheduled.length).toBe(1);
-    eng.scheduled.forEach(({ fn }) => fn());
-    expect(eng.scaleResult?.chordDeg).toBe(0);
+    expect(eng.scaleResult?.harmonyAt(0.6)?.degree).toBe(0);
+    expect(eng.scaleResult?.harmonyAt(0.6)?.tones).toEqual([0, 2, 4, 7]);
   });
 
   it("waits silently when no scale is connected", () => {
@@ -108,6 +120,28 @@ describe("MelodyRuntimeNode.tick", () => {
     rt.tick(rt.next + 0.001);
     expect(rt.lastMelodyPos).toBe(3);
     expect(rt.motifSteps).toEqual([0, 1, 2]);
+  });
+
+  it("chooses the planned voicing at each melody onset, even before it is sounding now", () => {
+    const eng = makeStubEngine(31);
+    const sc = fakeScale();
+    sc.scheduleHarmony("ch", 5.1, { degree: 0, phrasePos: 0, tones: [0, 3, 4, 7] });
+    sc.scheduleHarmony("ch", 5.4, { degree: 0, phrasePos: 1, tones: [0, 2, 4, 7] });
+    eng.scaleResult = sc;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 1, range: 8, pace: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.phrase = 1000;
+    rt.motifSteps = [0, 1];
+    rt.rhythmCell = [1, 1];
+    vi.spyOn(rt, "pickWithMotif").mockReturnValue(3);
+    rt.next = 5.2;
+    rt.tick(5.21);
+    expect(eng.emits[0]?.ev.midi).toBe(48 + 14 + 3); // sus fourth
+    rt.next = 5.5;
+    rt.rhythmIdx = 0;
+    rt.tick(5.51);
+    expect(eng.emits[1]?.ev.midi).toBe(48 + 14 + 2); // triad third
   });
 
   it("keeps long seeded free and motif melodies in range without successive same-direction leaps", () => {
@@ -203,10 +237,10 @@ describe("scale coordination (release 5)", () => {
     eng.scaleResult = fakeScale();
     const rt = new ChordsRuntimeNode(eng, createNode("chords", 0, 0, "ch"));
     rt.tick(200);
-    const chords = eng.scheduled.length;
+    const chords = eng.emits.length / 4;
     expect(chords).toBeGreaterThanOrEqual(8);
-    eng.scheduled.forEach(({ fn }) => fn());
-    expect(eng.scaleResult?.phrasePos).toBe((chords - 1) % 8);
+    const lastStart = eng.emits[(chords - 1) * 4]?.t ?? 0;
+    expect(eng.scaleResult?.harmonyAt(lastStart)?.phrasePos).toBe((chords - 1) % 8);
   });
 
   it("intensity scales chord velocity (arcVel 0.70 → 1.15)", () => {
@@ -309,6 +343,22 @@ describe("PedalRuntimeNode.tick", () => {
     const midis = eng.emits.slice(0, 2).map((e) => e.ev.midi);
     expect(midis[0]).toBe(48 + 12); // root + octave
     expect(midis[1]).toBe(48 + 4 + 12); // fifth degree + octave
+  });
+
+  it("follows the chord planned at the pedal note's onset", () => {
+    const eng = makeStubEngine(13);
+    const sc = fakeScale();
+    sc.chordDeg = 0;
+    sc.scheduleHarmony("ch", 2, { degree: 4, phrasePos: 6, tones: [4, 6, 8] });
+    eng.scaleResult = sc;
+    const node = createNode("pedal", 0, 0, "ped");
+    node.params = { ...node.params, follow: 1, tone: "root" };
+    const rt = new PedalRuntimeNode(eng, node);
+    rt.next = 1.9;
+    rt.tick(1.91);
+    rt.next = 2.1;
+    rt.tick(2.11);
+    expect(eng.emits.map((e) => e.ev.midi)).toEqual([60, 64]);
   });
 
   it("emits a single root when tone=root", () => {

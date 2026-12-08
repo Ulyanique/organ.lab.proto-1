@@ -1,3 +1,4 @@
+import type { Harmony } from "./harmony-timeline";
 import type { Rng } from "../lib/rng";
 import type { MovementSection } from "../core/music/movement";
 import type { GNode, Params } from "../core/graph/types";
@@ -33,14 +34,9 @@ export interface EnginePort {
 
 /** Minimal scale contract used by generative note nodes. */
 export interface ScaleLike {
-  /** Degree (0–6) of the chord currently being played. */
-  chordDeg: number;
-  /**
-   * Slot (0–7) of the currently sounding chord within the harmonic
-   * phrase, published by the chords node. Melody uses the 7→0 wrap to
-   * breathe with the cadence (release 5: the scale node coordinates).
-   */
-  phrasePos: number;
+  /** Chords planned for this scale, looked up at a note's audio time. */
+  harmonyAt: (time: number) => Harmony | null;
+  scheduleHarmony: (source: string, time: number, harmony: Harmony) => void;
   /**
    * Shared intensity arc, 0–1, owned by the scale node: slow swells over
    * minutes that every voice scales its velocity (and the melody its

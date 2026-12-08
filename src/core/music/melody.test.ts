@@ -117,6 +117,12 @@ describe("motifs (release 4)", () => {
     expect(base).toEqual([1, 0.5, 1, 2]);
   });
 
+  it("anchors motifs to actual voicing degrees and leaves an unknown chord unaltered", () => {
+    expect(nearestChordTone(3, 0, [0, 3, 4])).toBe(3);
+    expect(nearestChordTone(3, 0, [0, 2, 4])).toBe(2);
+    expect(nearestChordTone(3, 0, [])).toBe(3);
+  });
+
   it("rhythmAccent stresses the downbeat only", () => {
     expect(rhythmAccent(0)).toBeGreaterThan(1);
     expect(rhythmAccent(1)).toBe(1);

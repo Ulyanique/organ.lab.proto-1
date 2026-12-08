@@ -4,6 +4,8 @@ import { createNode } from "../core/graph/graph-ops";
 import { mulberry32 } from "../lib/rng";
 import { FakeAudioContext } from "../../tests/helpers/fake-audio";
 import { Engine, formatLoadStats } from "./engine";
+import { ChordsRuntimeNode } from "./nodes/chords-node";
+import { MelodyRuntimeNode } from "./nodes/melody-node";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -202,6 +204,87 @@ describe("Engine messaging", () => {
     engine.emitNotes(60, 0.5, 1, 0);
     // The organ (note input) sounds; the filter (audio input) is skipped.
     expect(fake.oscillators.length).toBeGreaterThan(before);
+    engine.stop();
+  });
+});
+
+describe("look-ahead harmony", () => {
+  it("schedules chords before melody regardless of graph order, and forgets disconnected sources", async () => {
+    vi.useFakeTimers();
+    const { engine, fake } = makeEngine();
+    const scale = createNode("scale", 0, 0, "sc");
+    const chords = createNode("chords", 0, 0, "ch");
+    chords.params = { ...chords.params, voicing: "sus", form: 0, spread: 0 };
+    const melody = createNode("melody", 0, 0, "mel");
+    melody.params = { ...melody.params, rest: 0, rhythm: 1 };
+    const nodes = [melody, chords, scale];
+    const edges = [
+      { id: "sc>mel", from: "sc", to: "mel" },
+      { id: "sc>ch", from: "sc", to: "ch" },
+    ];
+    engine.sync(nodes, edges);
+    await engine.start();
+    const ch = engine["rts"].get("ch") as ChordsRuntimeNode;
+    const mel = engine["rts"].get("mel") as MelodyRuntimeNode;
+    const sc = engine.scaleFor("mel");
+    expect(sc?.harmonyAt(0.59)).toBeNull();
+    expect(sc?.harmonyAt(0.6)?.tones).toEqual([0, 3, 4, 7]);
+    ch.next = 5.25;
+    mel.next = 5.3;
+    mel.motifSteps = [0, 1];
+    mel.rhythmCell = [1, 1];
+    const pick = vi.spyOn(mel, "pickWithMotif").mockReturnValue(3);
+    fake.currentTime = 3;
+    engine["tick"](); // horizon reaches both the next chord and melody
+    const harmony = sc?.harmonyAt(5.3);
+    expect(harmony).not.toBeNull();
+    expect(harmony?.phrasePos).toBe(1);
+    expect(pick).toHaveBeenCalledWith(harmony?.degree, "exposition", harmony?.tones);
+    expect(harmony?.tones).toEqual(ch.prevDegrees);
+    engine.sync(
+      nodes,
+      edges.filter((edge) => edge.to !== "ch"),
+    );
+    expect(sc?.harmonyAt(5.3)).toBeNull();
+    engine.stop();
+  });
+
+  it("clears a chord source from the old scale when rewired", async () => {
+    const { engine, fake } = makeEngine();
+    const a = createNode("scale", 0, 0, "a");
+    const b = createNode("scale", 0, 0, "b");
+    const ch = createNode("chords", 0, 0, "ch");
+    const nodes = [a, b, ch];
+    engine.sync(nodes, [{ id: "a>ch", from: "a", to: "ch" }]);
+    await engine.start();
+    const oldScale = engine.scaleFor("ch");
+    expect(oldScale?.harmonyAt(1)).not.toBeNull();
+    engine.sync(nodes, [{ id: "b>ch", from: "b", to: "ch" }]);
+    expect(oldScale?.harmonyAt(1)).toBeNull();
+    const newScale = engine.scaleFor("ch");
+    expect(newScale?.harmonyAt(1)).toBeNull();
+    (engine["rts"].get("ch") as ChordsRuntimeNode).next = 2.5;
+    fake.currentTime = 0.2;
+    engine["tick"]();
+    expect(newScale?.harmonyAt(2.5)).not.toBeNull();
+    expect(oldScale?.harmonyAt(2.5)).toBeNull();
+    engine.stop();
+  });
+
+  it("retains already-planned voicing until the next chord after a parameter edit", async () => {
+    const { engine } = makeEngine();
+    const scale = createNode("scale", 0, 0, "sc");
+    const chords = createNode("chords", 0, 0, "ch");
+    const edges = [{ id: "sc>ch", from: "sc", to: "ch" }];
+    engine.sync([scale, chords], edges);
+    await engine.start();
+    const sc = engine.scaleFor("ch");
+    expect(sc?.harmonyAt(1)?.tones).toEqual([0, 2, 4, 7]);
+    const changed = { ...chords, params: { ...chords.params, voicing: "sus" } };
+    engine.sync([scale, changed], edges);
+    expect(sc?.harmonyAt(1)?.tones).toEqual([0, 2, 4, 7]);
+    engine.sync([scale], []);
+    expect(sc?.harmonyAt(1)).toBeNull();
     engine.stop();
   });
 });

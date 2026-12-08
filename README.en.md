@@ -77,6 +77,10 @@ them; agents must not write directly to that directory. See the
 [release procedure](docs/releasing.md) (Russian). The release workflow has
 not yet been exercised end-to-end on GitHub.
 
+Melody and pedal follow the chord planned for their note's audio time on
+shared scales. Melody uses the planned voicing, not a full analysis of
+arpeggiation, overlapping notes, effect tails or audible routing.
+
 ## Architecture and project documents
 
 - `src/core/graph/` — graph model, operations, persistence and patch codec.

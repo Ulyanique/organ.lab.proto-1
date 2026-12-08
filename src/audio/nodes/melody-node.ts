@@ -48,11 +48,12 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
     this.params = params;
   }
 
-  pick(chordDegree: number): number {
+  pick(chordDegree: number, chordTones?: readonly number[]): number {
     this.pos = pickMelodyPosition({
       position: this.pos,
       range: num(this.params, "range"),
       chordDegree,
+      chordTones,
       rng: this.eng.rng,
     });
     return this.pos;
@@ -66,7 +67,11 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
    * plays it back exactly. Only a new exposition after a return invents
    * a fresh theme (see the section-change handling in `tick`).
    */
-  refreshMotif(chordDegree: number, section: MovementSection = "exposition"): void {
+  refreshMotif(
+    chordDegree: number,
+    section: MovementSection = "exposition",
+    chordTones?: readonly number[],
+  ): void {
     const hasTheme = this.themeSteps.length > 0;
     if (hasTheme && section === "return") {
       this.motifSteps = [...this.themeSteps];
@@ -119,13 +124,17 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       this.themeSteps = [...this.motifSteps];
       this.themeRhythm = [...this.rhythmCell];
     }
-    this.motifAnchor = nearestChordTone(this.pos, chordDegree);
+    this.motifAnchor = nearestChordTone(this.pos, chordDegree, chordTones);
     this.motifIdx = 0;
     this.rhythmIdx = 0;
   }
 
   /** Next position: follow the motif with probability = `motif` param. */
-  pickWithMotif(chordDegree: number, section: MovementSection = "exposition"): number {
+  pickWithMotif(
+    chordDegree: number,
+    section: MovementSection = "exposition",
+    chordTones?: readonly number[],
+  ): number {
     // The reprise and climax lean on the theme harder than free play.
     const motif = Math.min(
       1,
@@ -138,7 +147,7 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       return this.pos;
     }
     if (this.motifIdx < this.motifSteps.length) this.motifIdx++;
-    return this.pick(chordDegree);
+    return this.pick(chordDegree, chordTones);
   }
 
   /**
@@ -183,6 +192,10 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
     while (this.next < until) {
       const t = this.next;
       const p = this.params;
+      const harmony = sc.harmonyAt(t);
+      const chordDegree = harmony?.degree ?? 0;
+      const chordTones = harmony?.tones ?? [];
+      const phrasePos = harmony?.phrasePos ?? 0;
       const pace = num(p, "pace");
       this.count++;
       // Movement section change: restate, develop or reprise the theme.
@@ -194,17 +207,17 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
           this.motifSteps = [];
           this.rhythmCell = [];
         }
-        this.refreshMotif(sc.chordDeg, sc.section);
+        this.refreshMotif(chordDegree, sc.section, chordTones);
         this.lastSection = sc.section;
       }
       // Cadence breath: when the chord phrase wraps (7→0), end the
       // melodic phrase too and start a fresh (or mutated) motif.
       let breath = false;
-      if (this.lastPhrasePos >= 0 && sc.phrasePos < this.lastPhrasePos) {
+      if (this.lastPhrasePos >= 0 && phrasePos < this.lastPhrasePos) {
         breath = true;
-        this.refreshMotif(sc.chordDeg, sc.section);
+        this.refreshMotif(chordDegree, sc.section, chordTones);
       }
-      this.lastPhrasePos = sc.phrasePos;
+      this.lastPhrasePos = phrasePos;
       // Rhythmic cell slot for this note: regenerate when exhausted.
       if (this.rhythmCell.length === 0) this.rhythmCell = pickRhythmCell(this.eng.rng);
       if (this.rhythmIdx >= this.rhythmCell.length) {
@@ -227,15 +240,17 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
         ),
       );
       if (this.eng.rng() >= rest) {
-        if (this.motifSteps.length === 0) this.refreshMotif(sc.chordDeg, sc.section);
-        const target = this.pickWithMotif(sc.chordDeg, sc.section);
+        if (this.motifSteps.length === 0)
+          this.refreshMotif(chordDegree, sc.section, chordTones);
+        const target = this.pickWithMotif(chordDegree, sc.section, chordTones);
         const pos = shapeMelodyPosition(
           target,
           num(p, "range"),
-          sc.chordDeg,
+          chordDegree,
           slot === 0 && rhythmAmt > 0,
           this.lastMelodyPos,
           this.lastMelodyInterval,
+          chordTones,
         );
         this.pos = pos;
         this.lastMelodyInterval =
@@ -278,7 +293,7 @@ export class MelodyRuntimeNode extends BaseRuntimeNode {
       if (this.count % this.phrase === 0) {
         gap += pace * rnd(this.eng.rng, 1.5, 4);
         this.phrase = 4 + Math.floor(this.eng.rng() * 6);
-        this.refreshMotif(sc.chordDeg, sc.section);
+        this.refreshMotif(chordDegree, sc.section, chordTones);
       }
       this.next = t + gap;
     }

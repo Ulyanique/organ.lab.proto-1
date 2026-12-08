@@ -14,6 +14,7 @@ import {
 import { positiveModulo } from "../../lib/math";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
+import { HarmonyTimeline, type Harmony } from "../harmony-timeline";
 import type { EnginePort, ScaleLike } from "../types";
 import { BaseRuntimeNode, num } from "./base";
 
@@ -36,8 +37,7 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
   shift = 0;
   iv: readonly number[] = SCALES[DEFAULT_SCALE_KEY]?.iv ?? [];
   modeKey: string = DEFAULT_SCALE_KEY;
-  chordDeg = 0;
-  phrasePos = 0;
+  readonly harmony = new HarmonyTimeline();
   intensity = 0.55;
   drift = 0;
   nextDrift: number;
@@ -62,6 +62,14 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
     this.sectionStartedAt = this.ctx.currentTime;
     this.sectionEndsAt =
       this.sectionStartedAt + movementSectionDurationS(this.section, this.eng.rng);
+  }
+
+  harmonyAt(time: number): Harmony | null {
+    return this.harmony.at(time);
+  }
+
+  scheduleHarmony(source: string, time: number, harmony: Harmony): void {
+    this.harmony.schedule(source, time, harmony, this.ctx.currentTime);
   }
 
   /** Effective pitch class, including the drift shift. */

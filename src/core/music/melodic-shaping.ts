@@ -1,6 +1,6 @@
 /**
  * Shape a proposed scale-degree position without changing the stored motif.
- * Strong cell starts can settle on a nearby triad tone; other notes retain
+ * Strong cell starts can settle on a nearby planned chord tone; other notes retain
  * their passing colour. Following a leap of at least a fourth (3 degrees),
  * avoid another large leap or continuing in the same direction by stepping
  * back. Recovery takes precedence over the accent's harmonic preference.
@@ -15,6 +15,7 @@ export function shapeMelodyPosition(
   strong: boolean,
   previous: number | null,
   interval: number,
+  tones: readonly number[] = [chordDegree, chordDegree + 2, chordDegree + 4],
 ): number {
   const limit = Math.max(0, Math.floor(range));
   const clamp = (pos: number) => Math.max(0, Math.min(limit, pos));
@@ -35,8 +36,7 @@ export function shapeMelodyPosition(
   }
   if (strong) {
     const isChordTone = (pos: number) => {
-      const degree = (((pos - chordDegree) % 7) + 7) % 7;
-      return degree === 0 || degree === 2 || degree === 4;
+      return tones.some((tone) => (((pos - tone) % 7) + 7) % 7 === 0);
     };
     if (!isChordTone(result)) {
       // Prefer the smaller change, with a downward tie break. Never leave

@@ -36,7 +36,7 @@ export class PedalRuntimeNode extends BaseRuntimeNode {
       const len =
         num(p, "length") *
         (sc.section === "calm" ? 1.3 : sc.section === "climax" ? 0.9 : 1);
-      const deg = this.eng.rng() < num(p, "follow") ? sc.chordDeg : 0;
+      const deg = this.eng.rng() < num(p, "follow") ? (sc.harmonyAt(t)?.degree ?? 0) : 0;
       const degs =
         p.tone === "root" ? [deg] : p.tone === "fifth" ? [deg + 4] : [deg, deg + 4];
       const notes = degs.map((d) => sc.midi(d) + 12);

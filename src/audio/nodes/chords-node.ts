@@ -83,10 +83,7 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
           t + (i === 0 ? 0 : spread * rnd(this.eng.rng, 0.3, 1) * i),
         );
       });
-      this.eng.at(t, () => {
-        sc.chordDeg = deg;
-        sc.phrasePos = pos;
-      });
+      sc.scheduleHarmony(this.node.id, t, { degree: deg, phrasePos: pos, tones: degs });
       this.eng.notify(
         this.node.id,
         `${ROMAN_NUMERALS[deg] ?? "I"} · ${notes.map(pitchClassName).join(" ")}`,

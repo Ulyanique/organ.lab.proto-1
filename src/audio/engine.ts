@@ -171,6 +171,21 @@ export class Engine implements EnginePort {
       .join("|");
     if (changed || edgeSig !== this.edgeSig) {
       this.edgeSig = edgeSig;
+      // Disconnecting/removing a chord source must not leave its planned
+      // harmony attached to the old scale. Audio already queued is untouched.
+      for (const rt of this.rts.values()) {
+        if (rt instanceof ScaleRuntimeNode) {
+          const sources = new Set(
+            edges
+              .filter(
+                (e) =>
+                  e.from === rt.node.id && this.rts.get(e.to)?.node.type === "chords",
+              )
+              .map((e) => e.to),
+          );
+          rt.harmony.retainSources(sources);
+        }
+      }
       this.rewire();
     }
   }
@@ -281,7 +296,17 @@ export class Engine implements EnginePort {
     // — the main-thread half of the click story (release 22 metrics).
     this.scheduler.observe(performance.now());
     const until = this.ctx.currentTime + SCHEDULE_AHEAD_S;
-    this.rts.forEach((rt) => rt.tick?.(until));
+    // Producers must fill the horizon before melody/pedal query it, even if
+    // nodes were imported or added in a different order.
+    this.rts.forEach((rt) => {
+      if (rt.node.type === "scale") rt.tick?.(until);
+    });
+    this.rts.forEach((rt) => {
+      if (rt.node.type === "chords") rt.tick?.(until);
+    });
+    this.rts.forEach((rt) => {
+      if (rt.node.type !== "scale" && rt.node.type !== "chords") rt.tick?.(until);
+    });
     // Load metrics ~once a second onto every output node's status line.
     if (++this.tickCount % 7 === 0) {
       let voices = 0;

@@ -18,6 +18,13 @@ describe("melodic shaping", () => {
     expect(shapeMelodyPosition(3, 8, -7, true, null, 0)).toBe(2);
   });
 
+  it("uses the actual voicing when known and does not invent a chord when none is known", () => {
+    expect(shapeMelodyPosition(3, 8, 0, true, null, 0, [0, 3, 4, 7])).toBe(3); // sus
+    expect(shapeMelodyPosition(3, 8, 0, true, null, 0, [0, 2, 4, 7])).toBe(2); // triad
+    expect(shapeMelodyPosition(6, 8, 0, true, null, 0, [0, 2, 4, 6])).toBe(6); // seventh
+    expect(shapeMelodyPosition(3, 8, 0, true, null, 0, [])).toBe(3);
+  });
+
   it("answers large leaps by a contrary step when the next proposal continues or leaps", () => {
     expect(shapeMelodyPosition(8, 10, 0, true, 6, 4)).toBe(5);
     expect(shapeMelodyPosition(2, 10, 0, false, 6, 4)).toBe(5);

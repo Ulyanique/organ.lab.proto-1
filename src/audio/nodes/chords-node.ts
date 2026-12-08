@@ -8,6 +8,7 @@ import { movementVelocity } from "../../core/music/movement";
 import { pitchClassName } from "../../core/music/theory";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
+import type { HarmonyVoice } from "../harmony-timeline";
 import type { EnginePort } from "../types";
 import { BaseRuntimeNode, num } from "./base";
 
@@ -72,18 +73,16 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
         (sc.section === "calm" ? 0.65 : sc.section === "climax" ? 1.2 : 1);
       const level = num(p, "level");
       const arcVel = (0.7 + 0.45 * sc.intensity) * movementVelocity(sc.section);
+      const voices: HarmonyVoice[] = [];
       notes.forEach((midi, i) => {
-        this.eng.emit(
-          this.node.id,
-          {
-            midi,
-            dur: len * 1.1 + 1,
-            vel: level * rnd(this.eng.rng, 0.8, 1.2) * arcVel,
-          },
-          t + (i === 0 ? 0 : spread * rnd(this.eng.rng, 0.3, 1) * i),
-        );
+        const dur = len * 1.1 + 1;
+        // Preserve RNG order: velocity was sampled before spread in emit().
+        const vel = level * rnd(this.eng.rng, 0.8, 1.2) * arcVel;
+        const at = t + (i === 0 ? 0 : spread * rnd(this.eng.rng, 0.3, 1) * i);
+        this.eng.emit(this.node.id, { midi, dur, vel }, at);
+        voices.push({ degree: degs[i] ?? deg, start: at, end: at + dur });
       });
-      sc.scheduleHarmony(this.node.id, t, { degree: deg, phrasePos: pos, tones: degs });
+      sc.scheduleHarmony(this.node.id, t, { degree: deg, phrasePos: pos, voices });
       this.eng.notify(
         this.node.id,
         `${ROMAN_NUMERALS[deg] ?? "I"} · ${notes.map(pitchClassName).join(" ")}`,

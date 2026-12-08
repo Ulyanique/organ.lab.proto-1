@@ -44,7 +44,28 @@ describe("ChordsRuntimeNode.tick", () => {
     expect(eng.emits[0]?.ev.midi).toBe(48 + 7 * 1); // degree 0 + octave base
     expect(eng.notifies.some((n) => n.msg.startsWith("I ·"))).toBe(true);
     expect(eng.scaleResult?.harmonyAt(0.6)?.degree).toBe(0);
-    expect(eng.scaleResult?.harmonyAt(0.6)?.tones).toEqual([0, 2, 4, 7]);
+    expect(eng.scaleResult?.harmonyAt(0.6)?.tones).toEqual([0]);
+  });
+
+  it("publishes exactly the emitted note starts and durations, including overlaps", () => {
+    const eng = makeStubEngine(16);
+    const sc = fakeScale();
+    eng.scaleResult = sc;
+    const node = createNode("chords", 0, 0, "ch");
+    node.params = { ...node.params, length: 4, spread: 4, voicing: "sevenths" };
+    const rt = new ChordsRuntimeNode(eng, node);
+    rt.tick(30);
+    expect(eng.emits.length).toBeGreaterThan(12);
+    for (const emitted of eng.emits) {
+      for (const time of [emitted.t, emitted.t + emitted.ev.dur]) {
+        const expected = eng.emits
+          .filter((note) => note.t <= time && time < note.t + note.ev.dur)
+          .map((note) => note.ev.midi - 48 - 7)
+          .sort((a, b) => a - b);
+        const actual = [...(sc.harmonyAt(time)?.tones ?? [])].sort((a, b) => a - b);
+        expect(actual).toEqual(expected);
+      }
+    }
   });
 
   it("waits silently when no scale is connected", () => {
@@ -125,8 +146,16 @@ describe("MelodyRuntimeNode.tick", () => {
   it("chooses the planned voicing at each melody onset, even before it is sounding now", () => {
     const eng = makeStubEngine(31);
     const sc = fakeScale();
-    sc.scheduleHarmony("ch", 5.1, { degree: 0, phrasePos: 0, tones: [0, 3, 4, 7] });
-    sc.scheduleHarmony("ch", 5.4, { degree: 0, phrasePos: 1, tones: [0, 2, 4, 7] });
+    sc.scheduleHarmony("ch", 5.1, {
+      degree: 0,
+      phrasePos: 0,
+      voices: [0, 3, 4, 7].map((degree) => ({ degree, start: 5.1, end: 5.4 })),
+    });
+    sc.scheduleHarmony("ch", 5.4, {
+      degree: 0,
+      phrasePos: 1,
+      voices: [0, 2, 4, 7].map((degree) => ({ degree, start: 5.4, end: 10 })),
+    });
     eng.scaleResult = sc;
     const node = createNode("melody", 0, 0, "mel");
     node.params = { ...node.params, rest: 0, rhythm: 1, range: 8, pace: 1 };
@@ -142,6 +171,39 @@ describe("MelodyRuntimeNode.tick", () => {
     rt.rhythmIdx = 0;
     rt.tick(5.51);
     expect(eng.emits[1]?.ev.midi).toBe(48 + 14 + 2); // triad third
+  });
+
+  it("follows voices as they enter, including a late note of the preceding chord", () => {
+    const eng = makeStubEngine(31);
+    const sc = fakeScale();
+    sc.scheduleHarmony("ch", 5, {
+      degree: 0,
+      phrasePos: 0,
+      voices: [
+        { degree: 0, start: 5, end: 10 },
+        { degree: 3, start: 6, end: 10 },
+      ],
+    });
+    sc.scheduleHarmony("ch", 5.5, {
+      degree: 4,
+      phrasePos: 1,
+      voices: [{ degree: 4, start: 5.5, end: 10 }],
+    });
+    eng.scaleResult = sc;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 1, range: 8, pace: 1 };
+    const rt = new MelodyRuntimeNode(eng, node);
+    rt.phrase = 1000;
+    rt.motifSteps = [0, 1];
+    rt.rhythmCell = [1, 1];
+    vi.spyOn(rt, "pickWithMotif").mockReturnValue(2);
+    rt.next = 5.2;
+    rt.tick(5.21);
+    expect(eng.emits[0]?.ev.midi).toBe(48 + 14 + 2); // no chord tone within a step yet
+    rt.next = 6.2;
+    rt.rhythmIdx = 0;
+    rt.tick(6.21);
+    expect(eng.emits[1]?.ev.midi).toBe(48 + 14 + 3); // delayed prior chord voice has entered
   });
 
   it("keeps long seeded free and motif melodies in range without successive same-direction leaps", () => {
@@ -349,7 +411,11 @@ describe("PedalRuntimeNode.tick", () => {
     const eng = makeStubEngine(13);
     const sc = fakeScale();
     sc.chordDeg = 0;
-    sc.scheduleHarmony("ch", 2, { degree: 4, phrasePos: 6, tones: [4, 6, 8] });
+    sc.scheduleHarmony("ch", 2, {
+      degree: 4,
+      phrasePos: 6,
+      voices: [4, 6, 8].map((degree) => ({ degree, start: 2, end: 10 })),
+    });
     eng.scaleResult = sc;
     const node = createNode("pedal", 0, 0, "ped");
     node.params = { ...node.params, follow: 1, tone: "root" };

@@ -78,8 +78,8 @@ them; agents must not write directly to that directory. See the
 not yet been exercised end-to-end on GitHub.
 
 Melody and pedal follow the chord planned for their note's audio time on
-shared scales. Melody uses the planned voicing, not a full analysis of
-arpeggiation, overlapping notes, effect tails or audible routing.
+shared scales. Melody uses scheduled individual note starts and overlaps,
+but does not analyse effect tails, transposition or audible routing.
 
 ## Architecture and project documents
 

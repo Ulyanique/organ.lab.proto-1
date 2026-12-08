@@ -14,7 +14,7 @@ import {
 import { positiveModulo } from "../../lib/math";
 import { rnd } from "../../lib/rng";
 import type { GNode, Params } from "../../core/graph/types";
-import { HarmonyTimeline, type Harmony } from "../harmony-timeline";
+import { HarmonyTimeline, type Harmony, type HarmonyPlan } from "../harmony-timeline";
 import type { EnginePort, ScaleLike } from "../types";
 import { BaseRuntimeNode, num } from "./base";
 
@@ -68,7 +68,7 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
     return this.harmony.at(time);
   }
 
-  scheduleHarmony(source: string, time: number, harmony: Harmony): void {
+  scheduleHarmony(source: string, time: number, harmony: HarmonyPlan): void {
     this.harmony.schedule(source, time, harmony, this.ctx.currentTime);
   }
 

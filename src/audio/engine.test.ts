@@ -240,7 +240,7 @@ describe("look-ahead harmony", () => {
     expect(harmony).not.toBeNull();
     expect(harmony?.phrasePos).toBe(1);
     expect(pick).toHaveBeenCalledWith(harmony?.degree, "exposition", harmony?.tones);
-    expect(harmony?.tones).toEqual(ch.prevDegrees);
+    expect(harmony?.tones).toEqual([0, 3, 4, 7, ...ch.prevDegrees]);
     engine.sync(
       nodes,
       edges.filter((edge) => edge.to !== "ch"),
@@ -275,6 +275,7 @@ describe("look-ahead harmony", () => {
     const { engine } = makeEngine();
     const scale = createNode("scale", 0, 0, "sc");
     const chords = createNode("chords", 0, 0, "ch");
+    chords.params = { ...chords.params, spread: 0 };
     const edges = [{ id: "sc>ch", from: "sc", to: "ch" }];
     engine.sync([scale, chords], edges);
     await engine.start();

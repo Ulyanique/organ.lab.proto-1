@@ -1,4 +1,4 @@
-import type { Harmony } from "./harmony-timeline";
+import type { Harmony, HarmonyPlan } from "./harmony-timeline";
 import type { Rng } from "../lib/rng";
 import type { MovementSection } from "../core/music/movement";
 import type { GNode, Params } from "../core/graph/types";
@@ -36,7 +36,7 @@ export interface EnginePort {
 export interface ScaleLike {
   /** Chords planned for this scale, looked up at a note's audio time. */
   harmonyAt: (time: number) => Harmony | null;
-  scheduleHarmony: (source: string, time: number, harmony: Harmony) => void;
+  scheduleHarmony: (source: string, time: number, harmony: HarmonyPlan) => void;
   /**
    * Shared intensity arc, 0–1, owned by the scale node: slow swells over
    * minutes that every voice scales its velocity (and the melody its

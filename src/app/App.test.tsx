@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import * as download from "../lib/download";
+import { GRAPH_STORAGE_KEY } from "../core/graph/persistence";
 
 describe("App smoke", () => {
   beforeEach(() => {
@@ -82,5 +84,82 @@ describe("App smoke", () => {
     expect(screen.getAllByText("ОРГАН")).toHaveLength(4); // declined → graph kept
 
     vi.unstubAllGlobals();
+  });
+  it("protects an unsupported saved patch and requires explicit confirmation to replace it", async () => {
+    const original = JSON.stringify({ version: 4, graph: { nodes: [], edges: [] } });
+    localStorage.setItem(GRAPH_STORAGE_KEY, original);
+    const backup = vi
+      .spyOn(download, "downloadTextFile")
+      .mockImplementation(() => undefined);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
+    const { unmount } = render(<App />);
+    expect(screen.getByRole("alert").textContent).toContain("Автосохранение отключено");
+    fireEvent.click(screen.getByText("+ ОРГАН"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(original);
+    fireEvent.click(screen.getByText("Скачать исходник"));
+    expect(backup).toHaveBeenCalledWith(
+      "organum-recovery.txt",
+      original,
+      "text/plain;charset=utf-8",
+    );
+    fireEvent.click(screen.getByText("Заменить сохранение"));
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(original);
+    fireEvent.click(screen.getByText("Заменить сохранение"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const saved = JSON.parse(localStorage.getItem(GRAPH_STORAGE_KEY) ?? "null") as {
+      version: number;
+      graph: { nodes: unknown[] };
+    };
+    expect(saved.version).toBe(3);
+    expect(saved.graph.nodes).toHaveLength(13);
+    unmount();
+    backup.mockRestore();
+  });
+
+  it("does not overwrite a protected value changed while confirmation is open", () => {
+    localStorage.setItem(GRAPH_STORAGE_KEY, "old invalid data");
+    const alert = vi.fn();
+    vi.stubGlobal("alert", alert);
+    vi.stubGlobal("confirm", () => {
+      localStorage.setItem(GRAPH_STORAGE_KEY, "new invalid data");
+      return true;
+    });
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByText("Заменить сохранение"));
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe("new invalid data");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(alert).toHaveBeenCalled();
+    unmount();
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe("new invalid data");
+  });
+  it("warns when writing fails and allows retry without losing the graph", async () => {
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    const { unmount } = render(<App />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Автосохранение недоступно",
+      ),
+    );
+    set.mockRestore();
+    fireEvent.click(screen.getByText("Повторить"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).not.toBeNull();
+    unmount();
+  });
+  it("warns when another tab introduces unreadable autosave data", () => {
+    const { unmount } = render(<App />);
+    const raw = "newer tab data";
+    localStorage.setItem(GRAPH_STORAGE_KEY, raw);
+    fireEvent(
+      window,
+      new StorageEvent("storage", { key: GRAPH_STORAGE_KEY, newValue: raw }),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Автосохранение отключено");
+    unmount();
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(raw);
   });
 });

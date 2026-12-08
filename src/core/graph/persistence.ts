@@ -10,8 +10,9 @@ import type { GEdge, GNode, Graph, NodeType } from "./types";
  * Storage schema v3 wraps the graph in an envelope:
  * `{ version: 3, savedAt: <ISO>, graph: {...} }` under `organum.graph.v3`.
  * Legacy v2 payloads (a bare graph under `organum.graph.v2`) are migrated
- * on load. Anything malformed is sanitised or replaced with the default
- * patch — loading must never throw.
+ * on load. Malformed data is sanitised or replaced with the default
+ * patch. Unreadable or unsupported stored envelopes are not overwritten
+ * until the user explicitly chooses to replace them.
  *
  * The graph schema version is independent of the application SemVer:
  * bump it only for breaking changes to the stored shape, and add a
@@ -19,7 +20,7 @@ import type { GEdge, GNode, Graph, NodeType } from "./types";
  */
 export const GRAPH_SCHEMA_VERSION = 3;
 export const GRAPH_STORAGE_KEY = "organum.graph.v3";
-const LEGACY_STORAGE_KEY = "organum.graph.v2";
+export const LEGACY_STORAGE_KEY = "organum.graph.v2";
 
 export interface PersistedGraph {
   version: number;
@@ -48,8 +49,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function sanitizeNode(raw: unknown): GNode | null {
   if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    raw.id === "" ||
+    typeof raw.type !== "string" ||
+    !Object.hasOwn(NODE_DEFS, raw.type)
+  )
+    return null;
   const type = raw.type as NodeType;
-  if (typeof raw.id !== "string" || raw.id === "" || !NODE_DEFS[type]) return null;
   const finite = (v: unknown, fallback: number): number =>
     typeof v === "number" && Number.isFinite(v) ? v : fallback;
   return {
@@ -109,8 +116,9 @@ export function parsePersistedGraph(raw: string | null): Graph | null {
     return null;
   }
   if (isRecord(parsed) && "graph" in parsed) {
-    // v3 envelope (or a future wrapper): sanitise the inner graph.
-    return sanitizeGraph(parsed.graph);
+    // Refuse unknown envelopes; accepting a future schema would silently
+    // discard fields and then autosave the damaged graph as v3.
+    return parsed.version === GRAPH_SCHEMA_VERSION ? sanitizeGraph(parsed.graph) : null;
   }
   // Legacy v2: the payload itself was the graph.
   return sanitizeGraph(parsed);
@@ -138,13 +146,91 @@ export function loadGraph(storage: KeyValueStorage | null = defaultStorage()): G
   return defaultGraph();
 }
 
-/** Persist the graph. Returns `false` instead of throwing when storage fails. */
+/** True when sanitisation keeps every value present in the stored graph.
+ * Missing fields may be filled with defaults, but removed or changed values
+ * must remain recoverable instead of being silently overwritten. */
+function preservesInput(input: unknown, output: unknown): boolean {
+  if (Array.isArray(input)) {
+    return (
+      Array.isArray(output) &&
+      input.length === output.length &&
+      input.every((value, i) => preservesInput(value, output[i]))
+    );
+  }
+  if (isRecord(input)) {
+    return (
+      isRecord(output) &&
+      Object.keys(input).every(
+        (key) => Object.hasOwn(output, key) && preservesInput(input[key], output[key]),
+      )
+    );
+  }
+  return Object.is(input, output);
+}
+
+function safeStoredGraph(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return false;
+    const wrapped = "graph" in parsed;
+    if (
+      wrapped &&
+      (parsed.version !== GRAPH_SCHEMA_VERSION ||
+        Object.keys(parsed).some((key) => !["version", "savedAt", "graph"].includes(key)))
+    )
+      return false;
+    const input = wrapped ? parsed.graph : parsed;
+    const graph = sanitizeGraph(input);
+    return graph !== null && preservesInput(input, graph);
+  } catch {
+    return false;
+  }
+}
+
+/** Autosave must not bypass an unreadable or newer stored entry without consent. */
+export type GraphStorageStatus = "ready" | "protected" | "unavailable";
+
+export function graphStorageStatus(
+  storage: KeyValueStorage | null = defaultStorage(),
+): GraphStorageStatus {
+  if (!storage) return "unavailable";
+  try {
+    const raw = storage.getItem(GRAPH_STORAGE_KEY) ?? storage.getItem(LEGACY_STORAGE_KEY);
+    return raw !== null && !safeStoredGraph(raw) ? "protected" : "ready";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Unmodified saved value, for a user-requested recovery download. */
+export function rawStoredGraph(
+  storage: KeyValueStorage | null = defaultStorage(),
+): string | null {
+  try {
+    return (
+      storage?.getItem(GRAPH_STORAGE_KEY) ?? storage?.getItem(LEGACY_STORAGE_KEY) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the graph. Protected entries require explicit overwrite consent. */
 export function saveGraph(
   graph: Graph,
   storage: KeyValueStorage | null = defaultStorage(),
+  expectedProtectedRaw?: string,
 ): boolean {
   if (!storage) return false;
   try {
+    const existing =
+      storage.getItem(GRAPH_STORAGE_KEY) ?? storage.getItem(LEGACY_STORAGE_KEY);
+    if (expectedProtectedRaw !== undefined) {
+      // A different tab may have changed the saved value during confirmation.
+      if (existing !== expectedProtectedRaw || safeStoredGraph(existing)) return false;
+    } else if (existing !== null && !safeStoredGraph(existing)) {
+      return false;
+    }
     storage.setItem(GRAPH_STORAGE_KEY, serializeGraph(graph));
     return true;
   } catch {

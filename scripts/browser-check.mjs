@@ -310,6 +310,74 @@ async function main() {
 
       await context.close();
     }
+    // Protected autosave must survive reload/edit until explicit consent.
+    for (const [width, height] of [
+      [360, 780],
+      [780, 360],
+    ]) {
+      const context = await browser.newContext({
+        viewport: { width, height },
+        hasTouch: true,
+        isMobile: true,
+        acceptDownloads: true,
+      });
+      const page = await context.newPage();
+      const original = JSON.stringify({
+        version: 4,
+        graph: { nodes: [], edges: [] },
+        extra: "recovery",
+      });
+      await page.addInitScript(
+        (raw) => localStorage.setItem("organum.graph.v3", raw),
+        original,
+      );
+      await page.goto(url, { waitUntil: "load" });
+      const alert = page.getByRole("alert");
+      await alert.waitFor({ state: "visible" });
+      await page.waitForTimeout(450); // exceed the 300 ms persistence debounce
+      check(
+        `${width}×${height}: protected autosave remains unchanged`,
+        (await page.evaluate(() => localStorage.getItem("organum.graph.v3"))) ===
+          original,
+      );
+      const [bounds, canvas] = await Promise.all([
+        alert.boundingBox(),
+        page.getByRole("main").boundingBox(),
+      ]);
+      check(
+        `${width}×${height}: recovery controls fit without hiding canvas`,
+        !!bounds &&
+          bounds.x >= 0 &&
+          bounds.x + bounds.width <= width + 0.5 &&
+          !!canvas &&
+          canvas.height >= 100,
+      );
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Скачать исходник" }).click(),
+      ]);
+      check(
+        `${width}×${height}: recovery download preserves original bytes`,
+        readFileSync(await download.path(), "utf8") === original,
+      );
+      page.once("dialog", (dialog) => void dialog.dismiss());
+      await page.getByRole("button", { name: "Заменить сохранение" }).click();
+      check(
+        `${width}×${height}: declining replacement keeps data`,
+        (await page.evaluate(() => localStorage.getItem("organum.graph.v3"))) ===
+          original,
+      );
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Заменить сохранение" }).click();
+      await alert.waitFor({ state: "hidden" });
+      check(
+        `${width}×${height}: confirmed replacement saves v3`,
+        await page.evaluate(
+          () => JSON.parse(localStorage.getItem("organum.graph.v3")).version === 3,
+        ),
+      );
+      await context.close();
+    }
     // End-to-end MIDI with a simulated Web MIDI device, including touch layout.
     {
       const context = await browser.newContext({

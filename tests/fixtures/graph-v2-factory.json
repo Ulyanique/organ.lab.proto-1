@@ -1,0 +1,210 @@
+{
+  "nodes": [
+    {
+      "id": "scale",
+      "type": "scale",
+      "x": 0,
+      "y": 230,
+      "params": {
+        "root": "2",
+        "mode": "phrygian",
+        "drift": 0.35
+      }
+    },
+    {
+      "id": "chords",
+      "type": "chords",
+      "x": 236,
+      "y": 0,
+      "params": {
+        "length": 14,
+        "voicing": "triads",
+        "octave": 1,
+        "spread": 0.9,
+        "level": 0.65
+      }
+    },
+    {
+      "id": "pedal",
+      "type": "pedal",
+      "x": 236,
+      "y": 230,
+      "params": {
+        "length": 26,
+        "tone": "both",
+        "follow": 0.35,
+        "level": 0.7
+      }
+    },
+    {
+      "id": "melody",
+      "type": "melody",
+      "x": 236,
+      "y": 440,
+      "params": {
+        "pace": 5,
+        "rest": 0.3,
+        "range": 8,
+        "octave": 2,
+        "hold": 1.5,
+        "level": 0.6
+      }
+    },
+    {
+      "id": "doubler",
+      "type": "doubler",
+      "x": 472,
+      "y": 440,
+      "params": {
+        "interval": -12,
+        "chance": 0.8,
+        "lag": 1.5,
+        "level": 0.6
+      }
+    },
+    {
+      "id": "orgA",
+      "type": "organ",
+      "x": 708,
+      "y": 0,
+      "params": {
+        "reg": "diapason",
+        "attack": 2.5,
+        "release": 4.5,
+        "bright": 2000,
+        "trem": 0.15,
+        "chiff": 0.1,
+        "level": 0.7
+      }
+    },
+    {
+      "id": "orgB",
+      "type": "organ",
+      "x": 708,
+      "y": 230,
+      "params": {
+        "reg": "bourdon",
+        "attack": 4,
+        "release": 6,
+        "bright": 900,
+        "trem": 0,
+        "chiff": 0,
+        "level": 0.85
+      }
+    },
+    {
+      "id": "orgC",
+      "type": "organ",
+      "x": 708,
+      "y": 460,
+      "params": {
+        "reg": "principal",
+        "attack": 0.5,
+        "release": 3.5,
+        "bright": 3600,
+        "trem": 0.35,
+        "chiff": 0.4,
+        "level": 0.5
+      }
+    },
+    {
+      "id": "delay",
+      "type": "delay",
+      "x": 944,
+      "y": 230,
+      "params": {
+        "time": 0.9,
+        "feedback": 0.45,
+        "tone": 1400,
+        "mix": 0.28
+      }
+    },
+    {
+      "id": "reverb",
+      "type": "reverb",
+      "x": 1180,
+      "y": 230,
+      "params": {
+        "decay": 10,
+        "damp": 0.6,
+        "mix": 0.5
+      }
+    },
+    {
+      "id": "out",
+      "type": "output",
+      "x": 1416,
+      "y": 230,
+      "params": {
+        "volume": 0.7
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "scale>chords",
+      "from": "scale",
+      "to": "chords"
+    },
+    {
+      "id": "scale>pedal",
+      "from": "scale",
+      "to": "pedal"
+    },
+    {
+      "id": "scale>melody",
+      "from": "scale",
+      "to": "melody"
+    },
+    {
+      "id": "chords>orgA",
+      "from": "chords",
+      "to": "orgA"
+    },
+    {
+      "id": "pedal>orgB",
+      "from": "pedal",
+      "to": "orgB"
+    },
+    {
+      "id": "melody>doubler",
+      "from": "melody",
+      "to": "doubler"
+    },
+    {
+      "id": "melody>orgC",
+      "from": "melody",
+      "to": "orgC"
+    },
+    {
+      "id": "doubler>orgC",
+      "from": "doubler",
+      "to": "orgC"
+    },
+    {
+      "id": "orgA>delay",
+      "from": "orgA",
+      "to": "delay"
+    },
+    {
+      "id": "orgB>delay",
+      "from": "orgB",
+      "to": "delay"
+    },
+    {
+      "id": "orgC>delay",
+      "from": "orgC",
+      "to": "delay"
+    },
+    {
+      "id": "delay>reverb",
+      "from": "delay",
+      "to": "reverb"
+    },
+    {
+      "id": "reverb>out",
+      "from": "reverb",
+      "to": "out"
+    }
+  ]
+}

@@ -67,6 +67,12 @@ describe("parsePatchText (file import)", () => {
     expect(parsed?.nodes[0]?.params.drift).toBe(1); // clamped by sanitize
   });
 
+  it("refuses unknown schema versions in files and links", () => {
+    const raw = JSON.stringify({ version: 4, graph: defaultGraph() });
+    expect(parsePatchText(raw)).toBeNull();
+    expect(decodePatchCode(Buffer.from(raw).toString("base64url"))).toBeNull();
+  });
+
   it("rejects non-patch text", () => {
     expect(parsePatchText("not json")).toBeNull();
     expect(parsePatchText(JSON.stringify({ hello: 1 }))).toBeNull();

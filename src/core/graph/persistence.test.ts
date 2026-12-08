@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { defaultGraph } from "./default-graph";
+import legacyFixture from "../../../tests/fixtures/graph-v2-factory.json";
 import { createNode } from "./graph-ops";
 import {
   GRAPH_SCHEMA_VERSION,
   GRAPH_STORAGE_KEY,
   loadGraph,
+  graphStorageStatus,
+  rawStoredGraph,
   parsePersistedGraph,
   sanitizeGraph,
   saveGraph,
@@ -35,6 +38,31 @@ describe("serializeGraph / parsePersistedGraph", () => {
   it("migrates legacy v2 bare-graph payloads", () => {
     const legacy = JSON.stringify(defaultGraph());
     expect(parsePersistedGraph(legacy)).toEqual(defaultGraph());
+  });
+
+  it("rejects future or malformed schema envelopes", () => {
+    for (const version of [0, 2, 4, "3", null, undefined]) {
+      expect(
+        parsePersistedGraph(JSON.stringify({ version, graph: defaultGraph() })),
+      ).toBeNull();
+    }
+  });
+
+  it("never throws on hostile JSON fields and ignores inherited node names", () => {
+    const raw = JSON.stringify({
+      nodes: [
+        { id: "x", type: "constructor", params: {} },
+        { id: "y", type: "__proto__", params: {} },
+        { id: "z", type: { toString: null, valueOf: null }, params: {} },
+        { id: "p", type: "organ", params: 42 },
+        { id: "q", type: "organ", params: { bright: { toString: null, valueOf: null } } },
+      ],
+      edges: [],
+    });
+    expect(() => parsePersistedGraph(raw)).not.toThrow();
+    const parsed = parsePersistedGraph(raw);
+    expect(parsed?.nodes.map((n) => n.id)).toEqual(["p", "q"]);
+    expect(parsed?.nodes[1]?.params.bright).toBe(createNode("organ", 0, 0).params.bright);
   });
 
   it("returns null for garbage instead of throwing", () => {
@@ -127,10 +155,96 @@ describe("loadGraph / saveGraph with storage", () => {
     expect(loadGraph(storage)).toEqual(graph);
   });
 
+  it("migrates the actual factory patch from the pre-v3 repository", () => {
+    const storage = new MemoryStorage();
+    const original = JSON.stringify(legacyFixture);
+    storage.setItem("organum.graph.v2", original);
+    expect(graphStorageStatus(storage)).toBe("ready");
+    const migrated = loadGraph(storage);
+    expect(migrated.nodes).toHaveLength(legacyFixture.nodes.length);
+    expect(migrated.edges).toEqual(legacyFixture.edges);
+    for (const node of legacyFixture.nodes) {
+      const result = migrated.nodes.find((item) => item.id === node.id);
+      expect(result).toMatchObject(node);
+    }
+    expect(saveGraph(migrated, storage)).toBe(true);
+    expect(storage.getItem("organum.graph.v2")).toBe(original);
+    expect(loadGraph(storage)).toEqual(migrated);
+  });
+
   it("migrates a legacy v2 entry when no v3 entry exists", () => {
     const storage = new MemoryStorage();
     storage.setItem("organum.graph.v2", JSON.stringify(defaultGraph()));
     expect(loadGraph(storage)).toEqual(defaultGraph());
+  });
+
+  it("preserves newer, corrupt and lossy entries until explicitly replaced", () => {
+    const originals = [
+      "{broken",
+      "",
+      JSON.stringify({ version: 4, graph: defaultGraph() }),
+      JSON.stringify({
+        version: 3,
+        graph: { nodes: [{ id: "f", type: "future-node" }], edges: [] },
+      }),
+      JSON.stringify({
+        version: 3,
+        graph: {
+          nodes: [{ id: "f", type: "organ", x: 0, y: 0, params: { future: 42 } }],
+          edges: [],
+        },
+      }),
+      JSON.stringify({ version: 3, graph: defaultGraph(), futureField: 123 }),
+    ];
+    for (const original of originals) {
+      const storage = new MemoryStorage();
+      storage.setItem(GRAPH_STORAGE_KEY, original);
+      expect(graphStorageStatus(storage)).toBe("protected");
+      expect(saveGraph(defaultGraph(), storage)).toBe(false);
+      expect(rawStoredGraph(storage)).toBe(original);
+      expect(saveGraph(defaultGraph(), storage, "different old value")).toBe(false);
+      expect(rawStoredGraph(storage)).toBe(original);
+      expect(saveGraph(defaultGraph(), storage, original)).toBe(true);
+      expect(graphStorageStatus(storage)).toBe("ready");
+    }
+  });
+
+  it("accepts old v3 data missing newly added defaults without blocking autosave", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      GRAPH_STORAGE_KEY,
+      JSON.stringify({
+        version: 3,
+        savedAt: "old",
+        graph: { nodes: [{ id: "s", type: "scale", x: 0, y: 0, params: {} }], edges: [] },
+      }),
+    );
+    expect(graphStorageStatus(storage)).toBe("ready");
+    const graph = loadGraph(storage);
+    expect(graph.nodes[0]?.params).toEqual(createNode("scale", 0, 0).params);
+    expect(saveGraph(graph, storage)).toBe(true);
+  });
+
+  it("protects lossy legacy data before writing a v3 migration", () => {
+    const storage = new MemoryStorage();
+    const raw = JSON.stringify({ nodes: [{ id: "old", type: "future" }], edges: [] });
+    storage.setItem("organum.graph.v2", raw);
+    expect(graphStorageStatus(storage)).toBe("protected");
+    expect(rawStoredGraph(storage)).toBe(raw);
+    expect(saveGraph(loadGraph(storage), storage)).toBe(false);
+    expect(storage.getItem(GRAPH_STORAGE_KEY)).toBeNull();
+    expect(saveGraph(defaultGraph(), storage, raw)).toBe(true);
+    expect(storage.getItem("organum.graph.v2")).toBe(raw);
+  });
+
+  it("does not fall back to overwriting a rejected newer v3 when a legacy entry exists", () => {
+    const storage = new MemoryStorage();
+    const raw = JSON.stringify({ version: 4, graph: defaultGraph() });
+    storage.setItem(GRAPH_STORAGE_KEY, raw);
+    storage.setItem("organum.graph.v2", JSON.stringify(defaultGraph()));
+    expect(loadGraph(storage)).toEqual(defaultGraph());
+    expect(saveGraph(defaultGraph(), storage)).toBe(false);
+    expect(storage.getItem(GRAPH_STORAGE_KEY)).toBe(raw);
   });
 
   it("survives a throwing storage", () => {

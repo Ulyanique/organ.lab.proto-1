@@ -66,7 +66,9 @@ describe("Toolbar", () => {
     const invalid = new File(["not json"], "bad.json", { type: "application/json" });
     fireEvent.change(input, { target: { files: [invalid] } });
     await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toContain("не является патчем"),
+      expect(screen.getByRole("status").textContent).toContain(
+        "версия не поддерживается",
+      ),
     );
     expect(onReplace).toHaveBeenCalledTimes(1);
   });

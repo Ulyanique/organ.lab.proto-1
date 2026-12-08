@@ -16,7 +16,10 @@ export function defaultParams(type: NodeType): Params {
  */
 export function coerceParamValue(spec: ParamSpec, value: unknown): ParamValue {
   if (spec.kind === "range") {
-    const num = typeof value === "number" ? value : Number(value);
+    const num =
+      value === null || ["number", "string", "boolean"].includes(typeof value)
+        ? Number(value)
+        : Number.NaN;
     return Number.isFinite(num) ? clamp(num, spec.min, spec.max) : spec.def;
   }
   const str =
@@ -34,10 +37,15 @@ export function coerceParamValue(spec: ParamSpec, value: unknown): ParamValue {
  * are dropped.
  */
 export function sanitizeParams(type: NodeType, source: unknown): Params {
-  const raw = (source ?? {}) as Record<string, unknown>;
+  const raw =
+    typeof source === "object" && source !== null && !Array.isArray(source)
+      ? (source as Record<string, unknown>)
+      : {};
   const params: Params = {};
   for (const spec of NODE_DEFS[type].params) {
-    params[spec.key] = spec.key in raw ? coerceParamValue(spec, raw[spec.key]) : spec.def;
+    params[spec.key] = Object.hasOwn(raw, spec.key)
+      ? coerceParamValue(spec, raw[spec.key])
+      : spec.def;
   }
   return params;
 }

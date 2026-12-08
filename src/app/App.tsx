@@ -5,8 +5,10 @@ import { HelpOverlay } from "../components/HelpOverlay";
 import { VisualOverlay } from "../components/VisualOverlay";
 import { Toolbar } from "../components/Toolbar";
 import { TopBar } from "../components/TopBar";
+import { StorageWarning } from "../components/StorageWarning";
 import { MidiOut } from "../components/MidiOut";
 import { defaultGraph } from "../core/graph/default-graph";
+import { rawStoredGraph } from "../core/graph/persistence";
 import { NODE_W } from "../core/graph/layout";
 import { NODE_DEFS } from "../core/graph/node-defs";
 import type { Graph, NodeType } from "../core/graph/types";
@@ -17,6 +19,7 @@ import { useMidi } from "../hooks/useMidi";
 import { useMidiOut } from "../hooks/useMidiOut";
 import { useTransport } from "../hooks/useTransport";
 import { formatClock } from "../lib/format";
+import { downloadTextFile } from "../lib/download";
 import type { MidiCc } from "../lib/midi";
 import {
   ccToParamValue,
@@ -52,7 +55,7 @@ export default function App() {
     canUndo,
     canRedo,
   } = useGraph();
-  useEngineSync(graph);
+  const storage = useEngineSync(graph);
 
   // MIDI-learn (release 23): controller mappings belong to the player,
   // not the patch, so they persist under their own key and are pruned
@@ -246,6 +249,41 @@ export default function App() {
           onMenu={(tool, anchor) => canvasRef.current?.openToolMenu(tool, anchor)}
         />
       </div>
+      <StorageWarning
+        status={storage.storageStatus}
+        onBackup={() => {
+          const raw = rawStoredGraph();
+          if (raw === null) {
+            window.alert("Не удалось прочитать исходные данные.");
+            return;
+          }
+          try {
+            downloadTextFile("organum-recovery.txt", raw, "text/plain;charset=utf-8");
+          } catch {
+            window.alert("Не удалось скачать исходные данные.");
+          }
+        }}
+        onReplace={() => {
+          const raw = rawStoredGraph();
+          if (raw === null) {
+            window.alert("Не удалось прочитать исходные данные.");
+            return;
+          }
+          if (
+            window.confirm(
+              "Заменить сохранённые данные текущим графом? Сначала скачайте исходник: замена необратима.",
+            )
+          ) {
+            if (!storage.save(raw))
+              window.alert(
+                "Не удалось заменить данные: хранилище недоступно или изменилось в другой вкладке.",
+              );
+          }
+        }}
+        onRetry={() => {
+          storage.save();
+        }}
+      />
       <main className="flex min-h-0 flex-1 flex-col" aria-label="Патч-холст">
         <Canvas
           ref={canvasRef}

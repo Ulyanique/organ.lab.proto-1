@@ -25,7 +25,9 @@ contextual actions; some toolbar actions are folded into **⋯** on narrow
 screens.
 
 The patch is saved in browser local storage. Export important patches to JSON:
-browser storage can be cleared. The toolbar also offers factory presets,
+browser storage can be cleared. Unreadable or incompatible saved data is
+protected from automatic overwrite and can be downloaded for recovery; see
+[patch format and recovery](docs/patch-format.md) (Russian). The toolbar also offers factory presets,
 import and a share link. MIDI preferences are stored separately and are not
 part of the patch.
 

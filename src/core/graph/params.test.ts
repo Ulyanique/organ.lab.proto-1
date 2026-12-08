@@ -44,6 +44,11 @@ describe("coerceParamValue", () => {
     expect(coerceParamValue(range({ def: 3 }), undefined)).toBe(3);
   });
 
+  it("treats non-scalar range values as invalid without calling object conversion", () => {
+    expect(coerceParamValue(range(), { toString: null, valueOf: null })).toBe(5);
+    expect(coerceParamValue(range(), [])).toBe(5);
+  });
+
   it("validates select options", () => {
     const spec = NODE_DEFS.scale.params[1];
     if (!spec || spec.kind !== "select") throw new Error("expected select spec");
@@ -63,6 +68,8 @@ describe("sanitizeParams", () => {
   it("tolerates null/undefined sources", () => {
     expect(sanitizeParams("organ", null)).toEqual(defaultParams("organ"));
     expect(sanitizeParams("organ", undefined)).toEqual(defaultParams("organ"));
+    expect(sanitizeParams("organ", "bad")).toEqual(defaultParams("organ"));
+    expect(sanitizeParams("organ", 3)).toEqual(defaultParams("organ"));
   });
 });
 

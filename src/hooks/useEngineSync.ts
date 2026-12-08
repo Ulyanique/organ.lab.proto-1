@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../audio/engine";
-import { saveGraph } from "../core/graph/persistence";
+import {
+  GRAPH_STORAGE_KEY,
+  LEGACY_STORAGE_KEY,
+  graphStorageStatus,
+  saveGraph,
+} from "../core/graph/persistence";
 import type { Graph } from "../core/graph/types";
 
 /** Debounce window for writing the graph to storage while editing. */
@@ -27,8 +32,15 @@ function structuralSignature(graph: Graph): string {
  * This replaces the previous "write to localStorage on every pointermove"
  * behaviour, which blocked the main thread during drags.
  */
-export function useEngineSync(graph: Graph): void {
+export function useEngineSync(graph: Graph) {
   const graphRef = useRef(graph);
+  const [storageStatus, setStorageStatus] = useState(graphStorageStatus);
+  const save = useCallback((expectedRaw?: string) => {
+    const ok = saveGraph(graphRef.current, undefined, expectedRaw);
+    const status = ok ? "ready" : graphStorageStatus();
+    setStorageStatus(status === "ready" && !ok ? "unavailable" : status);
+    return ok;
+  }, []);
   useEffect(() => {
     graphRef.current = graph;
   }, [graph]);
@@ -43,7 +55,7 @@ export function useEngineSync(graph: Graph): void {
   /* Debounced persistence with flush on hide/unmount. */
   useEffect(() => {
     const flush = () => {
-      saveGraph(graphRef.current);
+      save();
     };
     const timer = window.setTimeout(flush, PERSIST_DEBOUNCE_MS);
     const onVisibility = () => {
@@ -59,7 +71,22 @@ export function useEngineSync(graph: Graph): void {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", flush);
     };
-  }, [graph]);
+  }, [graph, save]);
+
+  // Another tab may introduce an unreadable entry while this one is open.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === GRAPH_STORAGE_KEY ||
+        event.key === LEGACY_STORAGE_KEY ||
+        event.key === null
+      ) {
+        setStorageStatus(graphStorageStatus());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   /* Final flush on unmount. */
   useEffect(() => {
@@ -67,4 +94,6 @@ export function useEngineSync(graph: Graph): void {
       saveGraph(graphRef.current);
     };
   }, []);
+
+  return { storageStatus, save };
 }

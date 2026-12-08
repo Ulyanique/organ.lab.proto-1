@@ -69,7 +69,7 @@ export function Toolbar({
       const text = await file.text();
       const imported = parsePatchText(text);
       if (!imported) {
-        show("error", "Файл не является патчем Organum");
+        show("error", "Файл повреждён или его версия не поддерживается");
         return;
       }
       onReplace(imported);

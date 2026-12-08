@@ -40,6 +40,9 @@ jobs:
       - name: Format check
         run: npm run format:check
 
+      - name: Release validation tests
+        run: npm run test:release
+
       - name: Tests with coverage
         run: npm run test:coverage
 

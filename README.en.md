@@ -54,7 +54,8 @@ simulated output.
 | `npm run build`        | Production build and PWA service worker in `dist/`                        |
 | `npm run preview`      | Serve the production build locally                                        |
 | `npm run build:single` | Build a portable single HTML file, without a service worker               |
-| `npm run check`        | Typecheck, lint, format check, coverage tests and build                   |
+| `npm run check`        | Typecheck, lint, format check, release tests, coverage tests and build    |
+| `npm run test:release` | Release tag, version and commit validation tests                          |
 | `npm run test:browser` | Chromium smoke tests across six viewports, PWA/offline and simulated MIDI |
 | `npm run check:bundle` | Build and enforce the 100 KiB compressed JavaScript budget                |
 | `npm run stress`       | Engine stress test                                                        |
@@ -66,9 +67,11 @@ browser; see [PWA notes](docs/pwa.md). Browser smoke tests currently cover
 Chromium, not the full range of browsers or physical devices; see
 [browser testing](docs/browser-testing.md).
 
-The CI workflow is staged at `.github/workflows-updates/ci.yml`. The user
-manually transfers it to `.github/workflows/` before GitHub Actions can run it;
-agents must not write directly to that directory.
+CI and release workflows are staged in `.github/workflows-updates/`. The user
+manually transfers them to `.github/workflows/` before GitHub Actions can run
+them; agents must not write directly to that directory. See the
+[release procedure](docs/releasing.md) (Russian). The release workflow has
+not yet been exercised end-to-end on GitHub.
 
 ## Architecture and project documents
 

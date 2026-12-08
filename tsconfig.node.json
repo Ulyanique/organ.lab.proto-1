@@ -30,6 +30,9 @@
     "scripts/stress-check.mjs",
     "scripts/build-sw.mjs",
     "scripts/lighthouse-check.mjs",
+    "scripts/release-validate.mjs",
+    "scripts/release-validate.test.mjs",
+    "scripts/release-ref-check.test.mjs",
     "lighthouse.config.cjs"
   ]
 }

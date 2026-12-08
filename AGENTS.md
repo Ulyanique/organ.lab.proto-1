@@ -15,7 +15,7 @@ Vitest 5. Продакшн-зависимостей только две: `react`
 
 ```bash
 npm run dev            # dev-сервер (0.0.0.0:5173)
-npm run check          # ПОЛНЫЙ ГАТЕЙТ: typecheck + lint + format:check + тесты с покрытием + build
+npm run check          # ПОЛНЫЙ ГЕЙТ: typecheck + lint + format + тесты релиза и покрытия + build
 npm test               # тесты без покрытия
 npm run test:watch     # тесты в watch-режиме
 npm run lint:fix       # автофикс ESLint
@@ -154,5 +154,7 @@ core ← hooks ← components ← app
 - Версия схемы сохранённого графа (`GRAPH_SCHEMA_VERSION` в `persistence.ts`)
   независима от версии приложения. Ломающее изменение схемы = новый ключ
   хранилища + миграция со старой версии + тесты на миграцию.
-- Релиз: обновить `version`, перенести записи из `Unreleased` в `CHANGELOG.md`
-  с датой и тегом, прогнать `npm run check`, создать GitHub Release из тега.
+- Релиз: обновить `version` и lockfile, подготовить `CHANGELOG.md`, прогнать
+  проверки. Порядок ручной установки workflow и выпуска тега —
+  [docs/releasing.md](docs/releasing.md). Не создавать и не отправлять тег
+  автоматически без явного запроса пользователя.

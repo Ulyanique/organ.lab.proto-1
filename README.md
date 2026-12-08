@@ -53,6 +53,7 @@ all-notes-off; реакция зависит от синтезатора. Не �
 | `npm run lint`          | ESLint (flat config, type-aware)                                     |
 | `npm run format:check`  | Проверка форматирования Prettier                                     |
 | `npm test`              | Юнит- и компонентные тесты (Vitest)                                  |
+| `npm run test:release`  | Тесты валидации тегов и релизных коммитов                            |
 | `npm run test:coverage` | Тесты с порогом покрытия ≥ 90% строк                                 |
 | `npm run check`         | Полный гейт: типы + линт + формат + тесты + сборка                   |
 | `npm run test:browser`  | Chromium-смоук: 6 вьюпортов + PWA/офлайн (`docs/browser-testing.md`) |
@@ -90,9 +91,9 @@ src/
   lib/          RNG с сидами, математика, форматирование
 ```
 
-CI-файл подготовлен в `.github/workflows-updates/ci.yml`; пользователь
-вручную переносит его в `.github/workflows/`, прежде чем GitHub Actions
-сможет его запустить.
+Файлы CI и релиза подготовлены в `.github/workflows-updates/`; пользователь
+вручную переносит их в `.github/workflows/`, прежде чем GitHub Actions сможет
+их запустить. Порядок релиза — в [docs/releasing.md](docs/releasing.md).
 
 Правила слоёв и конвенции описаны в [AGENTS.md](AGENTS.md).
 Ключевые архитектурные решения — в [docs/adr/](docs/adr/).

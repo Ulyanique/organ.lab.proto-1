@@ -79,7 +79,9 @@ not yet been exercised end-to-end on GitHub.
 
 Melody and pedal follow the chord planned for their note's audio time on
 shared scales. Melody uses scheduled individual note starts and overlaps,
-but does not analyse effect tails, transposition or audible routing.
+and remaps held MIDI pitches into the current scale. Chromatic notes are
+excluded; later drift, effect tails, transposition and audible routing are not
+analysed.
 
 ## Architecture and project documents
 

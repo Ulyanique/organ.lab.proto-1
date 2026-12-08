@@ -6,6 +6,7 @@ import { HarmonyTimeline } from "../harmony-timeline";
 import { ChordsRuntimeNode } from "./chords-node";
 import { MelodyRuntimeNode } from "./melody-node";
 import { PedalRuntimeNode } from "./pedal-node";
+import { ScaleRuntimeNode } from "./scale-node";
 
 function fakeScale(): ScaleLike & { chordDeg: number; phrasePos: number } {
   const timeline = new HarmonyTimeline();
@@ -148,13 +149,25 @@ describe("MelodyRuntimeNode.tick", () => {
     const sc = fakeScale();
     sc.scheduleHarmony("ch", 5.1, {
       degree: 0,
+      rootMidi: 48,
       phrasePos: 0,
-      voices: [0, 3, 4, 7].map((degree) => ({ degree, start: 5.1, end: 5.4 })),
+      voices: [0, 3, 4, 7].map((degree) => ({
+        degree,
+        midi: 48 + degree,
+        start: 5.1,
+        end: 5.4,
+      })),
     });
     sc.scheduleHarmony("ch", 5.4, {
       degree: 0,
+      rootMidi: 48,
       phrasePos: 1,
-      voices: [0, 2, 4, 7].map((degree) => ({ degree, start: 5.4, end: 10 })),
+      voices: [0, 2, 4, 7].map((degree) => ({
+        degree,
+        midi: 48 + degree,
+        start: 5.4,
+        end: 10,
+      })),
     });
     eng.scaleResult = sc;
     const node = createNode("melody", 0, 0, "mel");
@@ -178,16 +191,18 @@ describe("MelodyRuntimeNode.tick", () => {
     const sc = fakeScale();
     sc.scheduleHarmony("ch", 5, {
       degree: 0,
+      rootMidi: 48,
       phrasePos: 0,
       voices: [
-        { degree: 0, start: 5, end: 10 },
-        { degree: 3, start: 6, end: 10 },
+        { degree: 0, midi: 48, start: 5, end: 10 },
+        { degree: 3, midi: 51, start: 6, end: 10 },
       ],
     });
     sc.scheduleHarmony("ch", 5.5, {
       degree: 4,
+      rootMidi: 52,
       phrasePos: 1,
-      voices: [{ degree: 4, start: 5.5, end: 10 }],
+      voices: [{ degree: 4, midi: 52, start: 5.5, end: 10 }],
     });
     eng.scaleResult = sc;
     const node = createNode("melody", 0, 0, "mel");
@@ -204,6 +219,47 @@ describe("MelodyRuntimeNode.tick", () => {
     rt.rhythmIdx = 0;
     rt.tick(6.21);
     expect(eng.emits[1]?.ev.midi).toBe(48 + 14 + 3); // delayed prior chord voice has entered
+  });
+
+  it("follows held pitches rather than stale degrees after a key or mode change", () => {
+    const eng = makeStubEngine(31);
+    const scaleNode = createNode("scale", 0, 0, "sc");
+    scaleNode.params = { ...scaleNode.params, root: "0", mode: "phrygian" };
+    const sc = new ScaleRuntimeNode(eng, scaleNode);
+    eng.scaleResult = sc;
+    const chordNode = createNode("chords", 0, 0, "ch");
+    chordNode.params = { ...chordNode.params, spread: 0 };
+    new ChordsRuntimeNode(eng, chordNode).tick(1);
+    expect(sc.harmonyAt(1)).toEqual({ degree: 0, phrasePos: 0, tones: [7, 9, 11, 14] });
+    sc.update({ ...scaleNode.params, root: "2" }); // D phrygian
+    expect(sc.harmonyAt(5)).toEqual({ degree: -1, phrasePos: 0, tones: [6, 8, 10, 13] });
+    eng.emits.length = 0;
+    const node = createNode("melody", 0, 0, "mel");
+    node.params = { ...node.params, rest: 0, rhythm: 1, range: 8, pace: 1 };
+    const melody = new MelodyRuntimeNode(eng, node);
+    melody.motifSteps = [0, 1];
+    melody.rhythmCell = [1, 1];
+    vi.spyOn(melody, "pickWithMotif").mockReturnValue(2); // D phrygian F
+    melody.tick(5.01);
+    expect(eng.emits[0]?.ev.midi).toBe(63); // moves to held Eb, not old degree 2 (F)
+    eng.emits.length = 0;
+    const following = createNode("pedal", 0, 0, "following");
+    following.params = { ...following.params, follow: 1, tone: "root" };
+    const followingRt = new PedalRuntimeNode(eng, following);
+    followingRt.next = 1;
+    followingRt.tick(1.01);
+    expect(eng.emits[0]?.ev.midi).toBe(48); // old C root remains in the same register
+    sc.update({ ...scaleNode.params, root: "2", mode: "aeolian" });
+    expect(sc.harmonyAt(5)?.tones).toEqual([6, 10, 13]); // held Eb is chromatic, not mislabelled
+    sc.update({ ...scaleNode.params, root: "1", mode: "phrygian" });
+    expect(sc.harmonyAt(5)).toEqual({ degree: null, phrasePos: 0, tones: [] });
+    eng.emits.length = 0;
+    const pedalNode = createNode("pedal", 0, 0, "ped");
+    pedalNode.params = { ...pedalNode.params, follow: 1, tone: "root" };
+    const pedal = new PedalRuntimeNode(eng, pedalNode);
+    pedal.next = 1;
+    pedal.tick(1.01);
+    expect(eng.emits[0]?.ev.midi).toBe(49); // chromatic chord root: fall back to current tonic
   });
 
   it("keeps long seeded free and motif melodies in range without successive same-direction leaps", () => {
@@ -413,8 +469,14 @@ describe("PedalRuntimeNode.tick", () => {
     sc.chordDeg = 0;
     sc.scheduleHarmony("ch", 2, {
       degree: 4,
+      rootMidi: 52,
       phrasePos: 6,
-      voices: [4, 6, 8].map((degree) => ({ degree, start: 2, end: 10 })),
+      voices: [4, 6, 8].map((degree) => ({
+        degree,
+        midi: 48 + degree,
+        start: 2,
+        end: 10,
+      })),
     });
     eng.scaleResult = sc;
     const node = createNode("pedal", 0, 0, "ped");

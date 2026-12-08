@@ -1,6 +1,7 @@
 /** Harmony at a note's time: latest chord identity and currently held degrees. */
 export interface Harmony {
-  degree: number;
+  /** Root in the querying scale with octave, or null if chromatic to that scale. */
+  degree: number | null;
   phrasePos: number;
   tones: readonly number[];
 }
@@ -8,12 +9,16 @@ export interface Harmony {
 /** One emitted chord voice, with its actual scheduled note-on and note-off. */
 export interface HarmonyVoice {
   degree: number;
+  /** MIDI pitch emitted when this note was scheduled. */
+  midi: number;
   start: number;
   end: number;
 }
 
 export interface HarmonyPlan {
   degree: number;
+  /** Chord root MIDI in the scale's reference octave at scheduling time. */
+  rootMidi: number;
   phrasePos: number;
   voices: readonly HarmonyVoice[];
 }
@@ -42,7 +47,11 @@ export class HarmonyTimeline {
     this.sources.set(source, retained);
   }
 
-  at(time: number): Harmony | null {
+  /**
+   * Query at or after the latest pruning time. A resolver maps held MIDI
+   * pitches to the caller's current scale; null means a chromatic pitch.
+   */
+  at(time: number, resolve?: (midi: number) => number | null): Harmony | null {
     let chosen: Event | undefined;
     let chosenSource = "";
     const tones: number[] = [];
@@ -50,7 +59,10 @@ export class HarmonyTimeline {
       for (const event of events) {
         if (event.time > time) break;
         for (const voice of event.plan.voices) {
-          if (voice.start <= time && time < voice.end) tones.push(voice.degree);
+          if (voice.start <= time && time < voice.end) {
+            const degree = resolve ? resolve(voice.midi) : voice.degree;
+            if (degree !== null) tones.push(degree);
+          }
         }
         if (
           !chosen ||
@@ -63,7 +75,11 @@ export class HarmonyTimeline {
       }
     }
     return chosen
-      ? { degree: chosen.plan.degree, phrasePos: chosen.plan.phrasePos, tones }
+      ? {
+          degree: resolve ? resolve(chosen.plan.rootMidi) : chosen.plan.degree,
+          phrasePos: chosen.plan.phrasePos,
+          tones,
+        }
       : null;
   }
 

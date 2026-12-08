@@ -34,7 +34,7 @@ export interface EnginePort {
 
 /** Minimal scale contract used by generative note nodes. */
 export interface ScaleLike {
-  /** Chords planned for this scale, looked up at a note's audio time. */
+  /** Planned chord at the note's audio time, mapped into the current scale. */
   harmonyAt: (time: number) => Harmony | null;
   scheduleHarmony: (source: string, time: number, harmony: HarmonyPlan) => void;
   /**

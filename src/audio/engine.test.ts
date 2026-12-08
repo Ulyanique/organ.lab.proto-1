@@ -228,7 +228,7 @@ describe("look-ahead harmony", () => {
     const mel = engine["rts"].get("mel") as MelodyRuntimeNode;
     const sc = engine.scaleFor("mel");
     expect(sc?.harmonyAt(0.59)).toBeNull();
-    expect(sc?.harmonyAt(0.6)?.tones).toEqual([0, 3, 4, 7]);
+    expect(sc?.harmonyAt(0.6)?.tones.map((d) => ((d % 7) + 7) % 7)).toEqual([0, 3, 4, 0]);
     ch.next = 5.25;
     mel.next = 5.3;
     mel.motifSteps = [0, 1];
@@ -240,12 +240,42 @@ describe("look-ahead harmony", () => {
     expect(harmony).not.toBeNull();
     expect(harmony?.phrasePos).toBe(1);
     expect(pick).toHaveBeenCalledWith(harmony?.degree, "exposition", harmony?.tones);
-    expect(harmony?.tones).toEqual([0, 3, 4, 7, ...ch.prevDegrees]);
+    expect(harmony?.tones.map((d) => ((d % 7) + 7) % 7)).toEqual([
+      0,
+      3,
+      4,
+      0,
+      ...ch.prevDegrees.map((d) => ((d % 7) + 7) % 7),
+    ]);
     engine.sync(
       nodes,
       edges.filter((edge) => edge.to !== "ch"),
     );
     expect(sc?.harmonyAt(5.3)).toBeNull();
+    engine.stop();
+  });
+
+  it("remaps already-scheduled chord pitches after editing the scale without rewriting queued notes", async () => {
+    vi.useFakeTimers();
+    const { engine } = makeEngine();
+    const scale = createNode("scale", 0, 0, "sc");
+    scale.params = { ...scale.params, root: "0", mode: "phrygian" };
+    const chords = createNode("chords", 0, 0, "ch");
+    chords.params = { ...chords.params, spread: 0 };
+    const edges = [{ id: "sc>ch", from: "sc", to: "ch" }];
+    const sent: number[] = [];
+    engine.addNoteListener((id, note) => {
+      if (id === "ch") sent.push(note.midi);
+    });
+    engine.sync([scale, chords], edges);
+    await engine.start();
+    expect(sent).toEqual([48, 51, 55, 60]);
+    const sc = engine.scaleFor("ch");
+    expect(sc?.harmonyAt(1)?.tones).toEqual([7, 9, 11, 14]);
+    const changed = { ...scale, params: { ...scale.params, root: "2" } };
+    engine.sync([changed, chords], edges);
+    expect(sc?.harmonyAt(1)).toEqual({ degree: -1, phrasePos: 0, tones: [6, 8, 10, 13] });
+    expect(sent).toEqual([48, 51, 55, 60]);
     engine.stop();
   });
 
@@ -280,10 +310,10 @@ describe("look-ahead harmony", () => {
     engine.sync([scale, chords], edges);
     await engine.start();
     const sc = engine.scaleFor("ch");
-    expect(sc?.harmonyAt(1)?.tones).toEqual([0, 2, 4, 7]);
+    expect(sc?.harmonyAt(1)?.tones).toEqual([7, 9, 11, 14]);
     const changed = { ...chords, params: { ...chords.params, voicing: "sus" } };
     engine.sync([scale, changed], edges);
-    expect(sc?.harmonyAt(1)?.tones).toEqual([0, 2, 4, 7]);
+    expect(sc?.harmonyAt(1)?.tones).toEqual([7, 9, 11, 14]);
     engine.sync([scale], []);
     expect(sc?.harmonyAt(1)).toBeNull();
     engine.stop();

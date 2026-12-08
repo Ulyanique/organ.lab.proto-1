@@ -142,6 +142,23 @@ try {
     true,
     `${audio.state}, ${audio.sampleRate} Hz`,
   );
+  // Change scale while the chord bed is sounding; the engine must remain live.
+  const scale = page.locator('[data-node-id="scale"]');
+  await scale.getByLabel("ТОНИКА", { exact: true }).selectOption("0");
+  await scale.getByLabel("ЛАД", { exact: true }).selectOption("aeolian");
+  await page.waitForFunction(
+    () => {
+      const saved = JSON.parse(localStorage.getItem("organum.graph.v3") ?? "null");
+      const scale = saved?.graph?.nodes?.find((node) => node.id === "scale");
+      return scale?.params?.root === "0" && scale?.params?.mode === "aeolian";
+    },
+    null,
+    { timeout: 10000 },
+  );
+  check(
+    "key and mode can change during playback without stopping Web Audio",
+    await page.evaluate(() => window.__organumAudioProbe?.context.state === "running"),
+  );
   await page.getByRole("button", { name: "СТОП" }).click();
   await page
     .getByRole("button", { name: "ПУСК" })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createNode } from "../../core/graph/graph-ops";
+import { SCALES } from "../../core/music/theory";
 import { makeStubEngine } from "../../../tests/helpers/fake-audio";
 import { ScaleRuntimeNode } from "./scale-node";
 
@@ -16,6 +17,58 @@ describe("ScaleRuntimeNode", () => {
     expect(eng.notifies).toContainEqual(
       expect.objectContaining({ id: "s", msg: "D ФРИГИЙСКИЙ" }),
     );
+  });
+
+  it("remaps scheduled MIDI pitches to the current scale, omitting chromatic notes", () => {
+    const eng = makeStubEngine();
+    const node = createNode("scale", 0, 0, "s");
+    const rt = new ScaleRuntimeNode(eng, node);
+    rt.scheduleHarmony("ch", 1, {
+      degree: 0,
+      rootMidi: 60,
+      phrasePos: 3,
+      voices: Array.from({ length: 128 }, (_, midi) => ({
+        degree: 0,
+        midi,
+        start: 1,
+        end: 10,
+      })),
+    });
+    for (const [mode, def] of Object.entries(SCALES)) {
+      for (let root = 0; root < 12; root++) {
+        rt.update({ ...node.params, root: String(root), mode });
+        const expected = Array.from({ length: 128 }, (_, midi) => {
+          const interval = (((midi - root) % 12) + 12) % 12;
+          const degree = def.iv.indexOf(interval);
+          return degree < 0 ? null : degree + 7 * ((midi - 36 - root - interval) / 12);
+        }).filter((degree) => degree !== null);
+        const harmony = rt.harmonyAt(2);
+        expect(harmony?.tones).toEqual(expected);
+        const rootInterval = (((60 - root) % 12) + 12) % 12;
+        const rootDegree = def.iv.indexOf(rootInterval);
+        expect(harmony?.degree).toBe(
+          rootDegree < 0 ? null : rootDegree + 7 * ((60 - 36 - root - rootInterval) / 12),
+        );
+        expect(harmony?.phrasePos).toBe(3);
+      }
+    }
+    expect(rt.harmonyAt(10)?.tones).toEqual([]);
+  });
+
+  it("uses the effective drifted tonic when remapping older scheduled pitches", () => {
+    const eng = makeStubEngine();
+    const node = createNode("scale", 0, 0, "s");
+    node.params = { ...node.params, root: "0", mode: "phrygian" };
+    const rt = new ScaleRuntimeNode(eng, node);
+    rt.scheduleHarmony("ch", 1, {
+      degree: 0,
+      rootMidi: 60,
+      phrasePos: 0,
+      voices: [60, 63, 67].map((midi, degree) => ({ degree, midi, start: 1, end: 5 })),
+    });
+    expect(rt.harmonyAt(2)?.tones).toEqual([14, 16, 18]);
+    rt.shift = 2; // C → D: held C, Eb and G become degrees VII, II, IV
+    expect(rt.harmonyAt(2)).toEqual({ degree: 13, phrasePos: 0, tones: [13, 15, 17] });
   });
 
   it("resets the drift shift when the root changes", () => {

@@ -8,7 +8,7 @@ export interface MelodyPickOptions {
   position: number;
   /** Width of the melodic range in scale degrees. */
   range: number;
-  /** Degree of the currently sounding chord (0–6). */
+  /** Chord root in scale degrees; may be outside 0–6 when octaves differ. */
   chordDegree: number;
   rng: Rng;
   /** Actual chord scale degrees; [] means no known chord. */

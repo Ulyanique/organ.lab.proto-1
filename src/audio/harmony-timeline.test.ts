@@ -9,9 +9,11 @@ const chord = (
   phrasePos = 0,
 ): HarmonyPlan => ({
   degree,
+  rootMidi: 36 + degree,
   phrasePos,
   voices: [degree, degree + 3, degree + 4].map((value) => ({
     degree: value,
+    midi: 36 + value,
     start,
     end,
   })),
@@ -25,11 +27,12 @@ describe("harmony timeline", () => {
       1,
       {
         degree: 0,
+        rootMidi: 36,
         phrasePos: 0,
         voices: [
-          { degree: 0, start: 1, end: 5 },
-          { degree: 2, start: 2, end: 6 },
-          { degree: 4, start: 5, end: 8 },
+          { degree: 0, midi: 36, start: 1, end: 5 },
+          { degree: 2, midi: 38, start: 2, end: 6 },
+          { degree: 4, midi: 40, start: 5, end: 8 },
         ],
       },
       0,
@@ -68,9 +71,10 @@ describe("harmony timeline", () => {
       const time = i * 0.5;
       const voices = Array.from({ length: 4 }, (_, j) => {
         const start = time + rng() * 5;
-        return { degree: (i + j * 2) % 7, start, end: start + 1 + rng() * 8 };
+        const degree = (i + j * 2) % 7;
+        return { degree, midi: 36 + degree, start, end: start + 1 + rng() * 8 };
       });
-      const plan = { degree: i % 7, phrasePos: i % 8, voices };
+      const plan = { degree: i % 7, rootMidi: 36 + (i % 7), phrasePos: i % 8, voices };
       const now = Math.max(0, time - 0.2);
       timeline.schedule(source, time, plan, now);
       reference.push({ source, time, plan });

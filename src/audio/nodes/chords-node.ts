@@ -68,6 +68,7 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
       const degs = leadVoicing(p.voicing as string, deg, this.prevDegrees);
       this.prevDegrees = degs;
       const notes = degs.map((d) => sc.midi(d + base));
+      const rootMidi = sc.midi(deg);
       const spread =
         num(p, "spread") *
         (sc.section === "calm" ? 0.65 : sc.section === "climax" ? 1.2 : 1);
@@ -80,9 +81,14 @@ export class ChordsRuntimeNode extends BaseRuntimeNode {
         const vel = level * rnd(this.eng.rng, 0.8, 1.2) * arcVel;
         const at = t + (i === 0 ? 0 : spread * rnd(this.eng.rng, 0.3, 1) * i);
         this.eng.emit(this.node.id, { midi, dur, vel }, at);
-        voices.push({ degree: degs[i] ?? deg, start: at, end: at + dur });
+        voices.push({ degree: degs[i] ?? deg, midi, start: at, end: at + dur });
       });
-      sc.scheduleHarmony(this.node.id, t, { degree: deg, phrasePos: pos, voices });
+      sc.scheduleHarmony(this.node.id, t, {
+        degree: deg,
+        rootMidi,
+        phrasePos: pos,
+        voices,
+      });
       this.eng.notify(
         this.node.id,
         `${ROMAN_NUMERALS[deg] ?? "I"} · ${notes.map(pitchClassName).join(" ")}`,

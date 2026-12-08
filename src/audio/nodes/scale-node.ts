@@ -65,7 +65,14 @@ export class ScaleRuntimeNode extends BaseRuntimeNode implements ScaleLike {
   }
 
   harmonyAt(time: number): Harmony | null {
-    return this.harmony.at(time);
+    const pc = this.pc;
+    return this.harmony.at(time, (midi) => {
+      const interval = positiveModulo(midi - 36 - pc, 12);
+      const degree = this.iv.indexOf(interval);
+      // Keep the original octave as well as pitch class: the pedal's root
+      // must not jump up an octave when a tonic changes underneath it.
+      return degree < 0 ? null : degree + 7 * ((midi - 36 - pc - interval) / 12);
+    });
   }
 
   scheduleHarmony(source: string, time: number, harmony: HarmonyPlan): void {

@@ -3,8 +3,10 @@ import { engine } from "../audio/engine";
 import {
   GRAPH_STORAGE_KEY,
   LEGACY_STORAGE_KEY,
-  graphStorageStatus,
-  saveGraph,
+  graphSyncStatus,
+  readGraphSnapshot,
+  saveGraphSnapshot,
+  type GraphSnapshot,
 } from "../core/graph/persistence";
 import type { Graph } from "../core/graph/types";
 
@@ -34,12 +36,20 @@ function structuralSignature(graph: Graph): string {
  */
 export function useEngineSync(graph: Graph) {
   const graphRef = useRef(graph);
-  const [storageStatus, setStorageStatus] = useState(graphStorageStatus);
-  const save = useCallback((expectedRaw?: string) => {
-    const ok = saveGraph(graphRef.current, undefined, expectedRaw);
-    const status = ok ? "ready" : graphStorageStatus();
-    setStorageStatus(status === "ready" && !ok ? "unavailable" : status);
-    return ok;
+  const [initialSnapshot] = useState(readGraphSnapshot);
+  const snapshotRef = useRef(initialSnapshot);
+  const [storageStatus, setStorageStatus] = useState(
+    () => graphSyncStatus(graph, initialSnapshot).status,
+  );
+  const save = useCallback((replacement?: GraphSnapshot) => {
+    const result = saveGraphSnapshot(
+      graphRef.current,
+      replacement ?? snapshotRef.current,
+      !!replacement,
+    );
+    if (result.snapshot) snapshotRef.current = result.snapshot;
+    setStorageStatus(result.status);
+    return result.status === "ready";
   }, []);
   useEffect(() => {
     graphRef.current = graph;
@@ -81,7 +91,9 @@ export function useEngineSync(graph: Graph) {
         event.key === LEGACY_STORAGE_KEY ||
         event.key === null
       ) {
-        setStorageStatus(graphStorageStatus());
+        const result = graphSyncStatus(graphRef.current, snapshotRef.current);
+        if (result.snapshot) snapshotRef.current = result.snapshot;
+        setStorageStatus(result.status);
       }
     };
     window.addEventListener("storage", onStorage);
@@ -91,7 +103,7 @@ export function useEngineSync(graph: Graph) {
   /* Final flush on unmount. */
   useEffect(() => {
     return () => {
-      saveGraph(graphRef.current);
+      saveGraphSnapshot(graphRef.current, snapshotRef.current);
     };
   }, []);
 

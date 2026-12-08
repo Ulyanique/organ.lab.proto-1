@@ -7,6 +7,9 @@ import {
   GRAPH_STORAGE_KEY,
   loadGraph,
   graphStorageStatus,
+  graphSyncStatus,
+  readGraphSnapshot,
+  saveGraphSnapshot,
   rawStoredGraph,
   parsePersistedGraph,
   sanitizeGraph,
@@ -263,5 +266,88 @@ describe("loadGraph / saveGraph with storage", () => {
   it("handles a null storage (SSR / privacy mode)", () => {
     expect(loadGraph(null)).toEqual(defaultGraph());
     expect(saveGraph(defaultGraph(), null)).toBe(false);
+  });
+});
+
+describe("optimistic autosave snapshots", () => {
+  it("detects another tab's changes on save even without a storage event", () => {
+    const storage = new MemoryStorage();
+    const graph = defaultGraph();
+    saveGraph(graph, storage);
+    const snapshot = readGraphSnapshot(storage);
+    const newer = {
+      ...graph,
+      nodes: graph.nodes.map((node, i) => (i === 0 ? { ...node, x: node.x + 10 } : node)),
+    };
+    saveGraph(newer, storage);
+    const original = storage.getItem(GRAPH_STORAGE_KEY);
+    expect(graphSyncStatus(graph, snapshot, storage).status).toBe("conflict");
+    expect(saveGraphSnapshot(graph, snapshot, false, storage).status).toBe("conflict");
+    expect(storage.getItem(GRAPH_STORAGE_KEY)).toBe(original);
+  });
+
+  it("does not rewrite identical graphs and adopts identical changes from another tab", () => {
+    const storage = new MemoryStorage();
+    const graph = defaultGraph();
+    saveGraph(graph, storage);
+    const snapshot = readGraphSnapshot(storage);
+    const original = storage.getItem(GRAPH_STORAGE_KEY);
+    expect(saveGraphSnapshot(graph, snapshot, false, storage).status).toBe("ready");
+    expect(storage.getItem(GRAPH_STORAGE_KEY)).toBe(original);
+    const equivalent = serializeGraph(graph, new Date("2020-01-01"));
+    storage.setItem(GRAPH_STORAGE_KEY, equivalent);
+    expect(saveGraphSnapshot(graph, snapshot, false, storage)).toEqual({
+      status: "ready",
+      snapshot: { key: GRAPH_STORAGE_KEY, raw: equivalent },
+    });
+  });
+
+  it("recognizes deletion, changed legacy fallback, and concurrent first save", () => {
+    const storage = new MemoryStorage();
+    const graph = defaultGraph();
+    const empty = readGraphSnapshot(storage);
+    saveGraph(
+      {
+        ...graph,
+        nodes: graph.nodes.map((node, i) =>
+          i === 0 ? { ...node, x: node.x + 10 } : node,
+        ),
+      },
+      storage,
+    );
+    expect(saveGraphSnapshot(graph, empty, false, storage).status).toBe("conflict");
+    const snapshot = readGraphSnapshot(storage);
+    storage.setItem("organum.graph.v2", JSON.stringify(graph));
+    storage.data.delete(GRAPH_STORAGE_KEY);
+    expect(saveGraphSnapshot(graph, snapshot, false, storage).status).toBe("ready"); // same graph, safe to adopt
+    storage.data.delete("organum.graph.v2");
+    expect(saveGraphSnapshot(graph, snapshot, false, storage).status).toBe("conflict");
+  });
+
+  it("requires an unchanged snapshot even for a confirmed replacement", () => {
+    const storage = new MemoryStorage();
+    const graph = defaultGraph();
+    storage.setItem(GRAPH_STORAGE_KEY, "broken");
+    const snapshot = readGraphSnapshot(storage);
+    storage.setItem(GRAPH_STORAGE_KEY, "changed");
+    expect(saveGraphSnapshot(graph, snapshot, true, storage).status).toBe("protected");
+    expect(storage.getItem(GRAPH_STORAGE_KEY)).toBe("changed");
+    const fresh = readGraphSnapshot(storage);
+    expect(saveGraphSnapshot(graph, fresh, true, storage).status).toBe("ready");
+  });
+
+  it("does not guess the original snapshot after a storage read failure", () => {
+    const storage = new MemoryStorage();
+    expect(graphSyncStatus(defaultGraph(), undefined, storage).status).toBe("conflict");
+    expect(saveGraphSnapshot(defaultGraph(), undefined, false, storage).status).toBe(
+      "conflict",
+    );
+    expect(
+      saveGraphSnapshot(defaultGraph(), readGraphSnapshot(storage), true, storage).status,
+    ).toBe("ready");
+    expect(readGraphSnapshot(null)).toBeUndefined();
+    expect(saveGraphSnapshot(defaultGraph(), undefined, false, null).status).toBe(
+      "unavailable",
+    );
   });
 });

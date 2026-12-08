@@ -378,6 +378,66 @@ async function main() {
       );
       await context.close();
     }
+    // Two actual tabs with shared storage: an inactive tab cannot clobber a newer patch.
+    {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        acceptDownloads: true,
+      });
+      const first = await context.newPage();
+      await first.goto(url, { waitUntil: "load" });
+      await first.waitForTimeout(500);
+      const second = await context.newPage();
+      await second.goto(url, { waitUntil: "load" });
+      await second.waitForTimeout(500);
+      check(
+        "tabs: opening an identical patch causes no conflict",
+        (await first.getByRole("alert").count()) === 0 &&
+          (await second.getByRole("alert").count()) === 0,
+      );
+      await first.getByText("+ ОРГАН", { exact: true }).click();
+      await second.getByRole("alert").waitFor({ state: "visible" });
+      const external = await second.evaluate(() =>
+        localStorage.getItem("organum.graph.v3"),
+      );
+      await second.getByText("+ ОРГАН", { exact: true }).click();
+      await second.getByText("+ ОРГАН", { exact: true }).click();
+      await second.waitForTimeout(450);
+      check(
+        "tabs: conflict blocks autosave but keeps both edits visible",
+        (await second.evaluate(() => localStorage.getItem("organum.graph.v3"))) ===
+          external && (await second.getByText("ОРГАН", { exact: true }).count()) === 5,
+      );
+      const [download] = await Promise.all([
+        second.waitForEvent("download"),
+        second.getByRole("button", { name: "Скачать исходник" }).click(),
+      ]);
+      check(
+        "tabs: other tab's data can be backed up",
+        readFileSync(await download.path(), "utf8") === external,
+      );
+      second.once("dialog", (dialog) => void dialog.dismiss());
+      await second.getByRole("button", { name: "Заменить сохранение" }).click();
+      check(
+        "tabs: declining leaves the saved patch untouched",
+        (await second.evaluate(() => localStorage.getItem("organum.graph.v3"))) ===
+          external,
+      );
+      second.once("dialog", (dialog) => void dialog.accept());
+      await second.getByRole("button", { name: "Заменить сохранение" }).click();
+      await second.getByRole("alert").waitFor({ state: "hidden" });
+      await first.getByRole("alert").waitFor({ state: "visible" });
+      const replacement = await second.evaluate(() =>
+        localStorage.getItem("organum.graph.v3"),
+      );
+      await first.close();
+      check(
+        "tabs: stale tab cannot overwrite on close",
+        (await second.evaluate(() => localStorage.getItem("organum.graph.v3"))) ===
+          replacement,
+      );
+      await context.close();
+    }
     // End-to-end MIDI with a simulated Web MIDI device, including touch layout.
     {
       const context = await browser.newContext({

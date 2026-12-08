@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { defaultGraph } from "../core/graph/default-graph";
 import * as download from "../lib/download";
-import { GRAPH_STORAGE_KEY } from "../core/graph/persistence";
+import { GRAPH_STORAGE_KEY, serializeGraph } from "../core/graph/persistence";
 
 describe("App smoke", () => {
   beforeEach(() => {
@@ -161,5 +162,50 @@ describe("App smoke", () => {
     expect(screen.getByRole("alert").textContent).toContain("Автосохранение отключено");
     unmount();
     expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(raw);
+  });
+  it("keeps both the current graph and a newer saved graph until the user confirms replacement", async () => {
+    const initial = defaultGraph();
+    localStorage.setItem(GRAPH_STORAGE_KEY, serializeGraph(initial));
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByText("+ ОРГАН"));
+    const other = serializeGraph({
+      ...initial,
+      nodes: initial.nodes.map((node, i) =>
+        i === 0 ? { ...node, x: node.x + 10 } : node,
+      ),
+    });
+    localStorage.setItem(GRAPH_STORAGE_KEY, other);
+    fireEvent(
+      window,
+      new StorageEvent("storage", { key: GRAPH_STORAGE_KEY, newValue: other }),
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Автосохранение приостановлено",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(other);
+    expect(screen.getAllByText("ОРГАН")).toHaveLength(4);
+    vi.stubGlobal("confirm", () => true);
+    fireEvent.click(screen.getByText("Заменить сохранение"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      JSON.parse(localStorage.getItem(GRAPH_STORAGE_KEY) ?? "null").graph.nodes,
+    ).toHaveLength(13);
+    unmount();
+  });
+
+  it("does not overwrite an externally changed compatible graph on unmount without an event", () => {
+    const initial = defaultGraph();
+    localStorage.setItem(GRAPH_STORAGE_KEY, serializeGraph(initial));
+    const { unmount } = render(<App />);
+    const other = serializeGraph({
+      ...initial,
+      nodes: initial.nodes.map((node, i) =>
+        i === 0 ? { ...node, x: node.x + 10 } : node,
+      ),
+    });
+    localStorage.setItem(GRAPH_STORAGE_KEY, other);
+    unmount();
+    expect(localStorage.getItem(GRAPH_STORAGE_KEY)).toBe(other);
   });
 });

@@ -8,7 +8,7 @@ import { TopBar } from "../components/TopBar";
 import { StorageWarning } from "../components/StorageWarning";
 import { MidiOut } from "../components/MidiOut";
 import { defaultGraph } from "../core/graph/default-graph";
-import { rawStoredGraph } from "../core/graph/persistence";
+import { rawStoredGraph, readGraphSnapshot } from "../core/graph/persistence";
 import { NODE_W } from "../core/graph/layout";
 import { NODE_DEFS } from "../core/graph/node-defs";
 import type { Graph, NodeType } from "../core/graph/types";
@@ -264,8 +264,8 @@ export default function App() {
           }
         }}
         onReplace={() => {
-          const raw = rawStoredGraph();
-          if (raw === null) {
+          const snapshot = readGraphSnapshot();
+          if (!snapshot) {
             window.alert("Не удалось прочитать исходные данные.");
             return;
           }
@@ -274,7 +274,7 @@ export default function App() {
               "Заменить сохранённые данные текущим графом? Сначала скачайте исходник: замена необратима.",
             )
           ) {
-            if (!storage.save(raw))
+            if (!storage.save(snapshot))
               window.alert(
                 "Не удалось заменить данные: хранилище недоступно или изменилось в другой вкладке.",
               );

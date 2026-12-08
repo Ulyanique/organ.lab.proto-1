@@ -40,6 +40,20 @@ describe("App smoke", () => {
     expect(screen.getByText("ЗВУК")).toBeTruthy();
   });
 
+  it("keeps saved coordinates until reset and restores them on undo", () => {
+    const saved = defaultGraph();
+    saved.nodes.find((node) => node.id === "orgB")!.y = 230;
+    localStorage.setItem(GRAPH_STORAGE_KEY, serializeGraph(saved));
+    render(<App />);
+    const organ = () => document.querySelector<HTMLElement>('[data-node-id="orgB"]')!;
+    expect(organ().style.top).toBe("230px");
+    expect(screen.queryByText("ИЗМЕНЕНО")).toBeNull();
+    fireEvent.click(screen.getByText("СБРОС"));
+    expect(organ().style.top).toBe("520px");
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(organ().style.top).toBe("230px");
+  });
+
   it("adds a new node from the palette", () => {
     render(<App />);
     const organsBefore = screen.getAllByText("ОРГАН").length;

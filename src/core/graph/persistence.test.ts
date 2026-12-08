@@ -43,6 +43,18 @@ describe("serializeGraph / parsePersistedGraph", () => {
     expect(parsePersistedGraph(legacy)).toEqual(defaultGraph());
   });
 
+  it("preserves old overlapping positions in both legacy and v3 saves", () => {
+    const saved = defaultGraph();
+    saved.nodes.find((node) => node.id === "orgB")!.y = 230;
+    saved.nodes.find((node) => node.id === "orgC")!.y = 460;
+    for (const payload of [JSON.stringify(saved), serializeGraph(saved)]) {
+      const storage = new MemoryStorage();
+      storage.setItem(GRAPH_STORAGE_KEY, payload);
+      expect(loadGraph(storage)).toEqual(saved);
+      expect(storage.getItem(GRAPH_STORAGE_KEY)).toBe(payload);
+    }
+  });
+
   it("rejects future or malformed schema envelopes", () => {
     for (const version of [0, 2, 4, "3", null, undefined]) {
       expect(

@@ -22,13 +22,14 @@ export function defaultGraph(): Graph {
     params: { ...defaultParams(type), ...over },
   });
 
+  // Leave room for the full organ controls and its ports between rows.
   const W = 236;
   const nodes: GNode[] = [
-    mk("scale", "scale", 0, 230),
+    mk("scale", "scale", 0, 520),
     mk("chords", "chords", W, 0),
-    mk("pedal", "pedal", W, 230),
-    mk("melody", "melody", W, 440),
-    mk("doubler", "doubler", W * 2, 440),
+    mk("pedal", "pedal", W, 520),
+    mk("melody", "melody", W, 1040),
+    mk("doubler", "doubler", W * 2, 1040),
     mk("orgA", "organ", W * 3, 0, {
       reg: "diapason",
       attack: 2.5,
@@ -38,7 +39,7 @@ export function defaultGraph(): Graph {
       chiff: 0.1,
       level: 0.7,
     }),
-    mk("orgB", "organ", W * 3, 230, {
+    mk("orgB", "organ", W * 3, 520, {
       reg: "bourdon",
       attack: 4,
       release: 6,
@@ -47,7 +48,7 @@ export function defaultGraph(): Graph {
       chiff: 0,
       level: 0.85,
     }),
-    mk("orgC", "organ", W * 3, 460, {
+    mk("orgC", "organ", W * 3, 1040, {
       reg: "principal",
       attack: 0.5,
       release: 3.5,
@@ -56,13 +57,13 @@ export function defaultGraph(): Graph {
       chiff: 0.4,
       level: 0.5,
     }),
-    mk("delay", "delay", W * 4, 230),
+    mk("delay", "delay", W * 4, 520),
     // Decay 6 (not the 10 s default): the convolver is half the factory
     // patch's render cost (release 15 attribution) — 6 s is still a
     // cathedral, and the headroom is worth more than the extra tail.
-    mk("reverb", "reverb", W * 5, 230, { decay: 6 }),
-    mk("spec", "spectrogram", W * 6, 230),
-    mk("out", "output", W * 7, 230),
+    mk("reverb", "reverb", W * 5, 520, { decay: 6 }),
+    mk("spec", "spectrogram", W * 6, 520),
+    mk("out", "output", W * 7, 520),
   ];
   const e = (from: string, to: string): GEdge => ({ id: edgeId(from, to), from, to });
   const edges: GEdge[] = [

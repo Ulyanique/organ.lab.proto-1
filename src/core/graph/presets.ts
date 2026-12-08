@@ -27,21 +27,21 @@ function edges(pairs: [string, string][]): GEdge[] {
 function timbrePreset(): Graph {
   const W = 236;
   const nodes: GNode[] = [
-    mk("scale", "scale", 0, 230, { root: "2", mode: "dorian", drift: 0.2 }),
+    mk("scale", "scale", 0, 260, { root: "2", mode: "dorian", drift: 0.2 }),
     mk("chords", "chords", W, 0, {
       voicing: "fifths",
       length: 10,
       octave: 1,
       level: 0.6,
     }),
-    mk("melody", "melody", W, 260, { pace: 3.5, range: 10, octave: 2, level: 0.55 }),
+    mk("melody", "melody", W, 520, { pace: 3.5, range: 10, octave: 2, level: 0.55 }),
     mk("orgA", "organ", W * 2, 0, {
       reg: "principal",
       attack: 1.2,
       bright: 3200,
       level: 0.65,
     }),
-    mk("orgB", "organ", W * 2, 260, {
+    mk("orgB", "organ", W * 2, 520, {
       reg: "bourdon",
       attack: 3,
       bright: 800,

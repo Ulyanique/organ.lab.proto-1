@@ -321,6 +321,73 @@ async function main() {
 
       await context.close();
     }
+    // Measure real rendered boxes, not just the estimated world geometry.
+    {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+      });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "networkidle" });
+      for (const [preset, count] of [
+        ["factory", 12],
+        ["timbre", 9],
+        ["minimal", 4],
+      ]) {
+        await page.getByLabel("Фабричный пресет").selectOption(preset);
+        await page.waitForFunction(
+          (expected) => document.querySelectorAll("[data-node-id]").length === expected,
+          count,
+        );
+        const overlaps = await page.evaluate(() => {
+          const boxes = [...document.querySelectorAll("[data-node-id]")].map((el) => ({
+            id: el.getAttribute("data-node-id"),
+            rect: el.getBoundingClientRect(),
+          }));
+          return boxes.flatMap((a, i) =>
+            boxes
+              .slice(i + 1)
+              .filter(
+                (b) =>
+                  a.rect.left < b.rect.right - 0.1 &&
+                  b.rect.left < a.rect.right - 0.1 &&
+                  a.rect.top < b.rect.bottom - 0.1 &&
+                  b.rect.top < a.rect.bottom - 0.1,
+              )
+              .map((b) => `${a.id}/${b.id}`),
+          );
+        });
+        check(
+          `preset ${preset}: rendered nodes do not overlap`,
+          overlaps.length === 0,
+          overlaps.join(", "),
+        );
+      }
+      // An existing saved layout is loaded verbatim, including old overlaps.
+      const legacy = JSON.parse(
+        readFileSync(join(root, "tests/fixtures/graph-v2-factory.json"), "utf8"),
+      );
+      await page.evaluate((graph) => {
+        localStorage.setItem(
+          "organum.graph.v3",
+          JSON.stringify({ version: 3, savedAt: "2026-01-01T00:00:00.000Z", graph }),
+        );
+      }, legacy);
+      await page.reload({ waitUntil: "networkidle" });
+      const positions = await page.locator("[data-node-id]").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          id: node.getAttribute("data-node-id"),
+          x: parseFloat(node.style.left),
+          y: parseFloat(node.style.top),
+        })),
+      );
+      check(
+        "saved factory layout retains its old positions",
+        legacy.nodes.every((node) =>
+          positions.some((p) => p.id === node.id && p.x === node.x && p.y === node.y),
+        ),
+      );
+      await context.close();
+    }
     // Protected autosave must survive reload/edit until explicit consent.
     for (const [width, height] of [
       [360, 780],

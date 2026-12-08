@@ -44,21 +44,22 @@ all-notes-off; реакция зависит от синтезатора. Не �
 
 ## Скрипты
 
-| Команда                 | Назначение                                                           |
-| ----------------------- | -------------------------------------------------------------------- |
-| `npm run dev`           | Dev-сервер Vite                                                      |
-| `npm run build`         | Продакшн-сборка в `dist/` + service worker (PWA)                     |
-| `npm run build:single`  | Один переносимый HTML-файл                                           |
-| `npm run typecheck`     | Проверка типов (`tsc -b`, строгий режим)                             |
-| `npm run lint`          | ESLint (flat config, type-aware)                                     |
-| `npm run format:check`  | Проверка форматирования Prettier                                     |
-| `npm test`              | Юнит- и компонентные тесты (Vitest)                                  |
-| `npm run test:release`  | Тесты валидации тегов и релизных коммитов                            |
-| `npm run test:coverage` | Тесты с порогом покрытия ≥ 90% строк                                 |
-| `npm run check`         | Полный гейт: типы + линт + формат + тесты + сборка                   |
-| `npm run test:browser`  | Chromium-смоук: 6 вьюпортов + PWA/офлайн (`docs/browser-testing.md`) |
-| `npm run check:bundle`  | Бюджет бандла: gzip JS ≤ 100 КБ                                      |
-| `npm run stress`        | Стресс-тест движка на 100 нодах (`docs/performance.md`)              |
+| Команда                                  | Назначение                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| `npm run dev`                            | Dev-сервер Vite                                                           |
+| `npm run build`                          | Продакшн-сборка в `dist/` + service worker (PWA)                          |
+| `npm run build:single`                   | Один переносимый HTML-файл                                                |
+| `npm run typecheck`                      | Проверка типов (`tsc -b`, строгий режим)                                  |
+| `npm run lint`                           | ESLint (flat config, type-aware)                                          |
+| `npm run format:check`                   | Проверка форматирования Prettier                                          |
+| `npm test`                               | Юнит- и компонентные тесты (Vitest)                                       |
+| `npm run test:release`                   | Тесты валидации тегов и релизных коммитов                                 |
+| `npm run test:coverage`                  | Тесты с порогом покрытия ≥ 90% строк                                      |
+| `npm run check`                          | Полный гейт: типы + линт + формат + тесты + сборка                        |
+| `npm run test:browser`                   | Chromium-смоук: 6 вьюпортов + PWA/офлайн (`docs/browser-testing.md`)      |
+| `npm run test:cross-browser -- chromium` | Живой Web Audio smoke; также `firefox` / `webkit` после установки движков |
+| `npm run check:bundle`                   | Бюджет бандла: gzip JS ≤ 100 КБ                                           |
+| `npm run stress`                         | Стресс-тест движка на 100 нодах (`docs/performance.md`)                   |
 
 ## Ноды патча
 

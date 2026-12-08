@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ADDABLE } from "../../core/graph/node-defs";
 import { createNode } from "../../core/graph/graph-ops";
 import type { GNode } from "../../core/graph/types";
@@ -59,6 +59,35 @@ describe("ReverbRuntimeNode", () => {
     rt.makeImpulseResponse(2, 0.5); // new key → regenerated
     expect(rt.convolver.buffer?.length).toBe(2 * eng.fakeCtx.sampleRate);
     rt.dispose();
+  });
+
+  it("does not rebuild a stale impulse after stop or restart", () => {
+    vi.useFakeTimers();
+    try {
+      for (const replacement of ["stop", "restart"] as const) {
+        const eng = makeStubEngine();
+        const node = createNode("reverb", 0, 0, "r");
+        node.params = { ...node.params, decay: 1, damp: 0.5 };
+        const rt = new ReverbRuntimeNode(eng, node);
+        const rebuild = vi.spyOn(rt, "makeImpulseResponse");
+        rt.update({ ...node.params, decay: 2 });
+        Object.assign(eng, { ctx: replacement === "stop" ? null : makeStubEngine().ctx });
+        expect(() => vi.advanceTimersByTime(250)).not.toThrow();
+        expect(rebuild).not.toHaveBeenCalled();
+        expect(rt.irKey).toBe("1|0.5");
+        rt.dispose();
+      }
+      const eng = makeStubEngine();
+      const node = createNode("reverb", 0, 0, "r");
+      node.params = { ...node.params, decay: 1, damp: 0.5 };
+      const rt = new ReverbRuntimeNode(eng, node);
+      rt.update({ ...node.params, decay: 2 });
+      vi.advanceTimersByTime(250);
+      expect(rt.irKey).toBe("2|0.5");
+      rt.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("algo mode runs a feedback-delay hall and disconnects convolution", () => {

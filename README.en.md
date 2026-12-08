@@ -49,17 +49,18 @@ simulated output.
 
 ## Builds and checks
 
-| Command                | Purpose                                                                   |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `npm run build`        | Production build and PWA service worker in `dist/`                        |
-| `npm run preview`      | Serve the production build locally                                        |
-| `npm run build:single` | Build a portable single HTML file, without a service worker               |
-| `npm run check`        | Typecheck, lint, format check, release tests, coverage tests and build    |
-| `npm run test:release` | Release tag, version and commit validation tests                          |
-| `npm run test:browser` | Chromium smoke tests across six viewports, PWA/offline and simulated MIDI |
-| `npm run check:bundle` | Build and enforce the 100 KiB compressed JavaScript budget                |
-| `npm run stress`       | Engine stress test                                                        |
-| `npm run lighthouse`   | Production build and Lighthouse budget checks                             |
+| Command                                  | Purpose                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| `npm run build`                          | Production build and PWA service worker in `dist/`                        |
+| `npm run preview`                        | Serve the production build locally                                        |
+| `npm run build:single`                   | Build a portable single HTML file, without a service worker               |
+| `npm run check`                          | Typecheck, lint, format check, release tests, coverage tests and build    |
+| `npm run test:release`                   | Release tag, version and commit validation tests                          |
+| `npm run test:browser`                   | Chromium smoke tests across six viewports, PWA/offline and simulated MIDI |
+| `npm run test:cross-browser -- chromium` | Live Web Audio smoke; also accepts `firefox` or `webkit` when installed   |
+| `npm run check:bundle`                   | Build and enforce the 100 KiB compressed JavaScript budget                |
+| `npm run stress`                         | Engine stress test                                                        |
+| `npm run lighthouse`                     | Production build and Lighthouse budget checks                             |
 
 The production PWA can work offline after a successful first online visit and
 service-worker installation. Installation and offline behavior depend on the

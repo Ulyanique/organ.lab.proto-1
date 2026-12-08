@@ -26,14 +26,13 @@
  *
  * Exit: 0 pass, 1 check failures, 2 infrastructure problem.
  */
-import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliDecompressSync } from "node:zlib";
 import chromium from "@sparticuz/chromium";
 import { chromium as playwrightChromium } from "playwright-core";
+import { ensureNssLibraries } from "./chromium-nss.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const artifactsDir = join(root, "artifacts", "browser");
@@ -90,34 +89,6 @@ function startServer() {
   });
 }
 
-/**
- * Chromium needs NSS at process start, so this must run before launch:
- * reuse the extracted libs if present, otherwise unpack the bundled AL2023
- * archive next to the browser binary (`/tmp/al2023/lib`).
- */
-function ensureNssLibraries() {
-  const libDir = join("/tmp", "al2023", "lib");
-  if (!existsSync(join(libDir, "libnspr4.so"))) {
-    mkdirSync(libDir, { recursive: true });
-    const archive = join(root, "node_modules/@sparticuz/chromium/bin/al2023.tar.br");
-    if (!existsSync(archive)) {
-      console.error(`browser-check: ${archive} missing — run npm ci.`);
-      return null;
-    }
-    // tar over brotli: the package ships a plain tar, brotli-compressed.
-    const tarPath = join("/tmp", "al2023.tar");
-    writeFileSync(tarPath, brotliDecompressSync(readFileSync(archive)));
-    execFileSync("tar", ["-xf", tarPath, "-C", join("/tmp", "al2023")], {
-      stdio: "ignore",
-    });
-  }
-  if (!existsSync(join(libDir, "libnspr4.so"))) return null;
-  process.env.LD_LIBRARY_PATH = [libDir, process.env.LD_LIBRARY_PATH ?? ""]
-    .filter(Boolean)
-    .join(":");
-  return libDir;
-}
-
 const failures = [];
 
 function check(label, ok, detail = "") {
@@ -133,7 +104,7 @@ async function main() {
   mkdirSync(artifactsDir, { recursive: true });
   if (saveBaselineDir) mkdirSync(saveBaselineDir, { recursive: true });
 
-  const libDir = ensureNssLibraries();
+  const libDir = ensureNssLibraries(root);
   if (libDir) console.log(`INFO  NSS libraries: ${libDir}`);
 
   const { server, url } = await startServer();

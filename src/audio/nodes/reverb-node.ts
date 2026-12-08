@@ -144,7 +144,8 @@ export class ReverbRuntimeNode extends BaseRuntimeNode {
 
   update(params: Params): void {
     window.clearTimeout(this.timer);
-    const t = this.ctx.currentTime;
+    const context = this.ctx;
+    const t = context.currentTime;
     const mix = num(params, "mix");
     this.wet.gain.setTargetAtTime(mix * 1.4, t, 0.05);
     this.dry.gain.setTargetAtTime(1 - mix * 0.5, t, 0.05);
@@ -169,7 +170,7 @@ export class ReverbRuntimeNode extends BaseRuntimeNode {
     }
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      if (this.eng.ctx === this.ctx) {
+      if (this.eng.ctx === context) {
         this.makeImpulseResponse(decay, damp);
       }
     }, IR_REGEN_DELAY_MS);

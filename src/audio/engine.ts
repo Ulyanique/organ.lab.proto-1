@@ -3,8 +3,9 @@ import { NODE_DEFS } from "../core/graph/node-defs";
 import type { GEdge, GNode, Params } from "../core/graph/types";
 import { createRuntimeNode } from "./nodes/registry";
 import { SchedulerMetrics } from "./scheduler-metrics";
-import { OrganRuntimeNode } from "./nodes/organ-node";
-import { OutputRuntimeNode } from "./nodes/output-node";
+import { SchedulerClock } from "./scheduler-clock";
+import { tickGenerators, reportRuntimeLoad } from "./runtime-scheduling";
+export { formatLoadStats } from "./runtime-scheduling";
 import { ScaleRuntimeNode } from "./nodes/scale-node";
 import type { EnginePort, NoteEv, RuntimeNode, ScaleLike } from "./types";
 
@@ -24,22 +25,6 @@ const SCHEDULE_AHEAD_S = 2.4;
 const FADE_IN_S = 2.5;
 const FADE_OUT_TAU_S = 0.3;
 const TEARDOWN_DELAY_MS = 2200;
-
-/**
- * Load line for the output node's status (release 16): live voices and
- * oscillators across every organ — the render-thread cost the user can
- * actually act on (КАЧЕСТВО / ГОЛОСА) — plus the scheduler lag and the
- * worst recent tick gap in ms (release 22: the gap, not the average,
- * is what could ever starve the 2.4 s scheduling horizon).
- */
-export function formatLoadStats(
-  voices: number,
-  oscillators: number,
-  lagMs: number,
-  peakGapMs = 0,
-): string {
-  return `ПОТОК: ГОЛОСОВ ${voices} · ОСЦ ${oscillators} · ЛАГ ${lagMs} · ПИК ${peakGapMs} МС`;
-}
 
 /**
  * Audio engine: owns the `AudioContext`, the runtime-node instances and the
@@ -70,9 +55,11 @@ export class Engine implements EnginePort {
   private graphEdges: GEdge[] = [];
   private conns: [AudioNode, AudioNode][] = [];
   private edgeSig = "";
-  private timer: number | undefined;
-  private schedulerWorker: Worker | null = null;
-  private schedulerUrl: string | null = null;
+  private readonly clock = new SchedulerClock(
+    TICK_INTERVAL_MS,
+    () => this.tick(),
+    () => this.running,
+  );
   /** Gap metrics behind the load line and the АВТО quality input (R22). */
   readonly scheduler = new SchedulerMetrics(TICK_INTERVAL_MS, SCHEDULE_AHEAD_S * 1000);
   private tickCount = 0;
@@ -104,14 +91,14 @@ export class Engine implements EnginePort {
     this.conns = [];
     this.edgeSig = "";
     this.sync(this.graphNodes, this.graphEdges);
-    this.startScheduler();
+    this.clock.start();
     this.tick();
   }
 
   stop(): void {
     if (!this.running || !this.ctx || !this.master) return;
     this.running = false;
-    this.stopScheduler();
+    this.clock.stop();
     const ctx = this.ctx;
     const now = ctx.currentTime;
     this.master.gain.cancelScheduledValues(now);
@@ -219,122 +206,17 @@ export class Engine implements EnginePort {
     }
   }
 
-  /**
-   * Scheduler heartbeat. A tiny Blob Worker owns the 150 ms interval so
-   * the wake-up does not depend on a window timer; the actual scheduling
-   * still runs here because runtime nodes and WebAudio objects live on
-   * the main thread. Any Worker failure falls back to `setInterval`.
-   */
-  private startScheduler(): void {
-    this.stopScheduler();
-    try {
-      if (
-        typeof Worker !== "undefined" &&
-        typeof Blob !== "undefined" &&
-        typeof URL !== "undefined"
-      ) {
-        const source = [
-          "let timer;",
-          "self.onmessage = (event) => {",
-          '  if (event.data === "start") {',
-          "    clearInterval(timer);",
-          `    timer = setInterval(() => postMessage("tick"), ${TICK_INTERVAL_MS});`,
-          "  }",
-          '  if (event.data === "stop") clearInterval(timer);',
-          "};",
-        ].join("\n");
-        this.schedulerUrl = URL.createObjectURL(
-          new Blob([source], { type: "text/javascript" }),
-        );
-        const worker = new Worker(this.schedulerUrl);
-        worker.onmessage = () => {
-          if (this.running) this.tick();
-        };
-        worker.onerror = () => {
-          if (this.schedulerWorker !== worker) return;
-          this.stopScheduler();
-          if (this.running) this.startIntervalScheduler();
-        };
-        this.schedulerWorker = worker;
-        worker.postMessage("start");
-        return;
-      }
-    } catch {
-      this.schedulerWorker = null;
-    }
-    this.startIntervalScheduler();
-  }
-
-  private startIntervalScheduler(): void {
-    if (this.timer !== undefined) return;
-    this.timer = window.setInterval(() => this.tick(), TICK_INTERVAL_MS);
-  }
-
-  private stopScheduler(): void {
-    if (this.schedulerWorker) {
-      try {
-        this.schedulerWorker.postMessage("stop");
-      } catch {
-        /* worker already gone */
-      }
-      this.schedulerWorker.terminate();
-      this.schedulerWorker = null;
-    }
-    if (this.schedulerUrl) {
-      URL.revokeObjectURL(this.schedulerUrl);
-      this.schedulerUrl = null;
-    }
-    if (this.timer !== undefined) {
-      window.clearInterval(this.timer);
-      this.timer = undefined;
-    }
-  }
-
   private tick(): void {
     if (!this.ctx) return;
     // Scheduler gaps: how late this heartbeat fired versus its interval
     // — the main-thread half of the click story (release 22 metrics).
     this.scheduler.observe(performance.now());
     const until = this.ctx.currentTime + SCHEDULE_AHEAD_S;
-    // Producers must fill the horizon before melody/pedal query it, even if
-    // nodes were imported or added in a different order.
-    this.rts.forEach((rt) => {
-      if (rt.node.type === "scale") rt.tick?.(until);
-    });
-    this.rts.forEach((rt) => {
-      if (rt.node.type === "chords") rt.tick?.(until);
-    });
-    this.rts.forEach((rt) => {
-      if (rt.node.type !== "scale" && rt.node.type !== "chords") rt.tick?.(until);
-    });
-    // Load metrics ~once a second onto every output node's status line.
+    tickGenerators(this.rts, until);
     if (++this.tickCount % 7 === 0) {
-      let voices = 0;
-      let oscillators = 0;
-      const outputs: string[] = [];
-      for (const rt of this.rts.values()) {
-        if (rt instanceof OrganRuntimeNode) {
-          voices += rt.active;
-          oscillators += rt.oscLoad;
-          // КАЧЕСТВО=АВТО consumes the same once-a-second evaluation:
-          // no extra timer, and changes affect only future voices.
-          const budget = rt.effectiveQuality().osc;
-          rt.updateAutoQuality(
-            this.scheduler.lagEmaMs,
-            budget > 0 ? rt.oscLoad / budget : 0,
-          );
-        } else if (rt instanceof OutputRuntimeNode) {
-          outputs.push(rt.node.id);
-        }
-      }
-      const snap = this.scheduler.snapshot();
-      const msg = formatLoadStats(
-        voices,
-        oscillators,
-        Math.round(snap.lagEmaMs),
-        Math.round(snap.peakGapMs),
+      reportRuntimeLoad(this.rts, this.scheduler, this.ctx.currentTime, (id, msg, time) =>
+        this.notify(id, msg, time),
       );
-      for (const id of outputs) this.notify(id, msg, this.ctx.currentTime);
     }
   }
 

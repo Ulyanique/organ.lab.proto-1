@@ -32,8 +32,9 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: "es2022",
-    // Better gzip headroom for the self-contained production app.
+    // Multi-pass compression offsets the additional module boundaries.
     minify: "terser",
+    terserOptions: { compress: { passes: 3 } },
   },
   test: {
     environment: "jsdom",

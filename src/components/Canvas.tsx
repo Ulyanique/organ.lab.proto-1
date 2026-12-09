@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -10,27 +9,17 @@ import {
 } from "react";
 import { ADDABLE, NODE_DEFS } from "../core/graph/node-defs";
 import { PRESETS } from "../core/graph/presets";
-import {
-  FIT_MIN_SCALE,
-  cablePath,
-  fitView,
-  pinchView,
-  screenToWorld,
-  zoomAt,
-  type View,
-} from "../core/graph/geometry";
+import { cablePath, zoomAt } from "../core/graph/geometry";
 import { inPos, outPos } from "../core/graph/layout";
 import type { GNode, Graph, NodeType, ParamValue, PortType } from "../core/graph/types";
-import {
-  buildMenu,
-  TOOL_ACTION_EVENT,
-  type MenuState,
-  type MenuTarget,
-} from "../lib/context-menu";
-import { matchShortcut } from "../lib/keyboard";
+import { buildMenu } from "../lib/context-menu";
 import { ContextMenu } from "./ContextMenu";
 import { CableLayer, type Cable, type PendingWire } from "./CableLayer";
 import { NodeView } from "./node/NodeView";
+import { useCanvasGestures } from "./canvas/useCanvasGestures";
+import { useCanvasMenu } from "./canvas/useCanvasMenu";
+import { useCanvasViewport } from "./canvas/useCanvasViewport";
+import { useCanvasKeyboard } from "./canvas/useCanvasKeyboard";
 
 export interface CanvasHandle {
   /** Fit the given nodes into the viewport. */
@@ -74,21 +63,6 @@ interface Props {
   canRedo?: boolean;
 }
 
-type Interaction =
-  | { kind: "node"; id: string; sx: number; sy: number; ox: number; oy: number }
-  | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
-  | { kind: "wire"; from: string; type: PortType }
-  | null;
-
-interface PinchState {
-  /** Distance between the two pointers when the gesture started. */
-  d0: number;
-  /** View at gesture start (all pinch math is relative to it). */
-  base: View;
-  /** World point that was under the midpoint at gesture start. */
-  anchor: { x: number; y: number };
-}
-
 /**
  * Zooming out scales the whole patch uniformly — nodes shrink together with
  * the space between them, so the layout never changes and nodes never
@@ -96,10 +70,6 @@ interface PinchState {
  * large; that made them collide, because positions kept shrinking while the
  * nodes did not. Explicitly rejected.)
  */
-
-/** Arrow-key step for the focused node; Shift = fine step. */
-const MOVE_STEP = 10;
-const MOVE_STEP_FINE = 1;
 
 /**
  * The patch canvas: pan/zoom viewport (wheel + pinch), node dragging,
@@ -131,222 +101,59 @@ export function Canvas({
   canUndo = false,
   canRedo = false,
 }: Props) {
-  const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
   const [wire, setWire] = useState<PendingWire | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [menu, setMenu] = useState<MenuState | null>(null);
 
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef(view);
   const graphRef = useRef(graph);
   const focusedRef = useRef<string | null>(null);
   // Keep refs pointing at the latest render values for event handlers.
   // (Refs are only read outside render: in effects and event handlers.)
-  useLayoutEffect(() => {
-    viewRef.current = view;
-  }, [view]);
   useLayoutEffect(() => {
     graphRef.current = graph;
   }, [graph]);
   useLayoutEffect(() => {
     focusedRef.current = focusedId;
   }, [focusedId]);
-  const inter = useRef<Interaction>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<PinchState | null>(null);
 
-  const toWorld = useCallback((clientX: number, clientY: number) => {
-    const el = canvasRef.current;
-    if (!el) return { x: 0, y: 0 };
-    const r = el.getBoundingClientRect();
-    return screenToWorld(viewRef.current, clientX - r.left, clientY - r.top);
-  }, []);
+  const {
+    view,
+    setView,
+    canvasRef,
+    viewRef,
+    toWorld,
+    fitToNodes,
+    zoomBy,
+    zoomIn,
+    zoomOut,
+    getScale,
+    getCenterWorld,
+  } = useCanvasViewport(graphRef);
 
-  const fitToNodes = useCallback((nodes: readonly GNode[]) => {
-    const el = canvasRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const next = fitView(nodes, r.width, r.height, undefined, FIT_MIN_SCALE);
-    if (next) setView(next);
-  }, []);
-
-  // First paint: frame the loaded patch. The canvas is flex-sized, so its
-  // measured box is reliable only after layout — hence a layout effect
-  // (no visible flash), not a state initializer.
-  const didInitialFit = useRef(false);
-  useLayoutEffect(() => {
-    if (didInitialFit.current) return;
-    didInitialFit.current = true;
-    fitToNodes(graphRef.current.nodes);
-  }, [fitToNodes]);
-
-  /** Zoom by a factor around the middle of the canvas (button-driven zoom). */
-  const zoomBy = useCallback((factor: number) => {
-    const el = canvasRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setView((v) => {
-      // `zoomAt` takes a wheel delta; convert the factor to one.
-      const deltaY = -Math.log(factor) / 0.0012;
-      return zoomAt(v, r.width / 2, r.height / 2, deltaY);
-    });
-  }, []);
-  const zoomIn = useCallback(() => {
-    zoomBy(1.2);
-  }, [zoomBy]);
-  const zoomOut = useCallback(() => {
-    zoomBy(1 / 1.2);
-  }, [zoomBy]);
-  const getScale = useCallback(() => viewRef.current.k, []);
-
-  /* ---------------- Context menu: mouse, touch and keyboard ---------------- */
-
-  const openMenu = useCallback((target: MenuTarget, x: number, y: number) => {
-    setMenu({ target, x, y });
-  }, []);
-
-  const closeMenu = useCallback(() => setMenu(null), []);
-
-  /**
-   * Long press = the touch equivalent of a right click. A timer starts on
-   * pointerdown over a node or the canvas; moving more than a few pixels
-   * (a real drag) cancels it.
-   */
-  const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const cancelLongPress = useCallback(() => {
-    if (longPress.current) {
-      window.clearTimeout(longPress.current.timer);
-      longPress.current = null;
-    }
-  }, []);
-  const startLongPress = useCallback(
-    (target: MenuTarget, x: number, y: number) => {
-      cancelLongPress();
-      const timer = window.setTimeout(() => {
-        longPress.current = null;
-        openMenu(target, x, y);
-      }, 550);
-      longPress.current = { timer, x, y };
-    },
-    [cancelLongPress, openMenu],
-  );
-
-  const nodeMenuTarget = useCallback((id: string): MenuTarget => {
-    const node = graphRef.current.nodes.find((n) => n.id === id);
-    return { kind: "node", nodeId: id, title: node ? NODE_DEFS[node.type].title : "" };
-  }, []);
-
-  /* Menu actions map to the same operations the keyboard and toolbar use. */
-  const runMenu = useCallback(
-    (action: string) => {
-      const target = menu?.target;
-      setMenu(null);
-      if (!target) return;
-      const nodeId = target.kind === "node" ? target.nodeId : null;
-      switch (action) {
-        case "node.inspect":
-          if (nodeId) onInspect?.(nodeId);
-          break;
-        case "node.front":
-          if (nodeId) onBringToFront(nodeId);
-          break;
-        case "node.fit": {
-          const node = graphRef.current.nodes.find((n) => n.id === nodeId);
-          if (node) fitToNodes([node]);
-          break;
-        }
-        case "node.duplicate":
-          if (nodeId) onDuplicate?.(nodeId);
-          break;
-        case "node.expand":
-          if (nodeId) onExpand?.(nodeId);
-          break;
-        case "node.delete":
-        case "edge.delete":
-          if (nodeId) onDelete(nodeId);
-          else if (target.kind === "edge") onRemoveEdge(target.edgeId);
-          break;
-        case "tool.inspect":
-        case "tool.export":
-        case "tool.import":
-        case "tool.share":
-        case "tool.help":
-          // The tool bar owns these; it listens for the event.
-          window.dispatchEvent(new CustomEvent(TOOL_ACTION_EVENT, { detail: action }));
-          break;
-        case "canvas.fit":
-        case "view.fit":
-          fitToNodes(graphRef.current.nodes);
-          break;
-        case "view.reset":
-          setView({ x: 40, y: 40, k: 1 });
-          break;
-        case "view.zoom-in":
-          zoomBy(1.2);
-          break;
-        case "view.zoom-out":
-          zoomBy(1 / 1.2);
-          break;
-        default:
-          if (action.startsWith("add.")) {
-            // Add-in-place from the canvas menu: create at the anchor.
-            const type = action.slice(4) as NodeType;
-            if ((ADDABLE as readonly string[]).includes(type)) {
-              const world = toWorld(menu?.x ?? 0, menu?.y ?? 0);
-              onAddNode?.(type, world.x, world.y);
-            }
-          }
-          // Tool-owned actions (file export/import, share, help, presets) are
-          // performed by the bar that owns them; unknown ids are ignored there.
-          else if (action.startsWith("tool.") || action.startsWith("preset.")) {
-            window.dispatchEvent(new CustomEvent(TOOL_ACTION_EVENT, { detail: action }));
-          }
-          break;
-      }
-    },
-    [
-      menu,
-      onBringToFront,
-      onDelete,
-      onDuplicate,
-      onExpand,
-      onInspect,
-      onAddNode,
-      toWorld,
-      onRemoveEdge,
-      fitToNodes,
-      zoomBy,
-    ],
-  );
-
-  const openAnchored = useCallback(
-    (state: Omit<MenuState, "x" | "y">, anchor: HTMLElement) => {
-      const r = anchor.getBoundingClientRect();
-      setMenu({ ...state, x: r.right - 8, y: r.bottom + 4 });
-    },
-    [],
-  );
-
-  const openViewMenu = useCallback(
-    (anchor: HTMLElement) => {
-      openAnchored({ target: { kind: "canvas" }, viewOnly: true }, anchor);
-    },
-    [openAnchored],
-  );
-
-  const openToolMenu = useCallback(
-    (tool: "patch" | "view" | "help", anchor: HTMLElement) => {
-      openAnchored({ target: { kind: "tool", tool } }, anchor);
-    },
-    [openAnchored],
-  );
-
-  const getCenterWorld = useCallback(() => {
-    const el = canvasRef.current;
-    if (!el) return { x: 0, y: 0 };
-    const r = el.getBoundingClientRect();
-    return screenToWorld(viewRef.current, r.width / 2, r.height / 2);
-  }, []);
+  const {
+    menu,
+    openMenu,
+    closeMenu,
+    longPress,
+    cancelLongPress,
+    startLongPress,
+    nodeMenuTarget,
+    runMenu,
+    openViewMenu,
+    openToolMenu,
+  } = useCanvasMenu({
+    graphRef,
+    setView,
+    fitToNodes,
+    zoomBy,
+    toWorld,
+    onBringToFront,
+    onRemoveEdge,
+    onDelete,
+    onDuplicate,
+    onExpand,
+    onInspect,
+    onAddNode,
+  });
 
   useImperativeHandle(
     ref,
@@ -369,157 +176,34 @@ export function Canvas({
     setFocusedId(null);
   }, []);
 
-  /* Node-level shortcuts: Delete removes the focused node, arrows move it. */
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-        const id = focusedRef.current;
-        if (id) {
-          const el = [...document.querySelectorAll<HTMLElement>("[data-node-id]")].find(
-            (node) => node.dataset.nodeId === id,
-          );
-          const r = el?.getBoundingClientRect();
-          e.preventDefault();
-          openMenu(nodeMenuTarget(id), r ? r.left + 24 : 40, r ? r.top + 16 : 40);
-        }
-        return;
-      }
-      const shortcut = matchShortcut(e);
-      if (!shortcut || (shortcut.id !== "node.delete" && shortcut.id !== "node.move"))
-        return;
-      const id = focusedRef.current;
-      if (!id) return;
-      const node = graphRef.current.nodes.find((n) => n.id === id);
-      if (!node) {
-        setFocusedId(null); // stale focus (node removed elsewhere)
-        return;
-      }
-      e.preventDefault();
-      if (shortcut.id === "node.delete") {
-        setFocusedId(null);
-        onDelete(id);
-      } else {
-        const step = e.shiftKey ? MOVE_STEP_FINE : MOVE_STEP;
-        onMoveNode(id, node.x + shortcut.dx * step, node.y + shortcut.dy * step);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onDelete, onMoveNode, openMenu, nodeMenuTarget]);
+  useCanvasKeyboard({
+    graphRef,
+    focusedRef,
+    setFocusedId,
+    onDelete,
+    onMoveNode,
+    openMenu,
+    nodeMenuTarget,
+  });
 
-  /* Global pointer handling: drag / pan / wire + two-pointer pinch zoom.
-   * Pointer tracking attaches natively on the canvas element (fires even
-   * when React handlers stop propagation); move/up live on the window so
-   * gestures keep working outside the element. */
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-
-    const beginPinch = () => {
-      cancelLongPress();
-      const pts = [...pointers.current.values()];
-      if (pts.length < 2) return;
-      const r = el.getBoundingClientRect();
-      const mx = (pts[0]!.x + pts[1]!.x) / 2 - r.left;
-      const my = (pts[0]!.y + pts[1]!.y) / 2 - r.top;
-      pinch.current = {
-        d0: Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y),
-        base: { ...viewRef.current },
-        anchor: screenToWorld(viewRef.current, mx, my),
-      };
-      inter.current = null; // a second finger cancels drag/pan/wire
-      setWire(null);
-    };
-
-    const onDown = (e: PointerEvent) => {
-      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.current.size === 2) beginPinch();
-    };
-
-    const move = (e: PointerEvent) => {
-      const lp = longPress.current;
-      if (lp && (Math.abs(e.clientX - lp.x) > 6 || Math.abs(e.clientY - lp.y) > 6))
-        cancelLongPress();
-      if (pointers.current.has(e.pointerId)) {
-        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      }
-      const p = pinch.current;
-      if (p && pointers.current.size >= 2) {
-        const pts = [...pointers.current.values()];
-        const r = el.getBoundingClientRect();
-        const d = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
-        if (p.d0 > 0 && d > 0) {
-          setView(
-            pinchView(
-              p.base,
-              p.anchor,
-              (pts[0]!.x + pts[1]!.x) / 2 - r.left,
-              (pts[0]!.y + pts[1]!.y) / 2 - r.top,
-              d / p.d0,
-            ),
-          );
-        }
-        return;
-      }
-      const it = inter.current;
-      if (!it) return;
-      if (it.kind === "node") {
-        const k = viewRef.current.k;
-        onMoveNode(
-          it.id,
-          it.ox + (e.clientX - it.sx) / k,
-          it.oy + (e.clientY - it.sy) / k,
-        );
-      } else if (it.kind === "pan") {
-        setView((v) => ({
-          ...v,
-          x: it.ox + e.clientX - it.sx,
-          y: it.oy + e.clientY - it.sy,
-        }));
-      } else {
-        const wp = toWorld(e.clientX, e.clientY);
-        setWire((w) => (w ? { ...w, x2: wp.x, y2: wp.y } : w));
-      }
-    };
-
-    const up = (e: PointerEvent) => {
-      cancelLongPress();
-      pointers.current.delete(e.pointerId);
-      if (pointers.current.size < 2) pinch.current = null;
-      const it = inter.current;
-      inter.current = null;
-      if (!it || it.kind !== "wire") return;
-      const hit =
-        typeof document.elementFromPoint === "function"
-          ? document.elementFromPoint(e.clientX, e.clientY)
-          : null;
-      const hitEl = hit?.closest("[data-in]") as HTMLElement | null;
-      if (hitEl && hitEl.dataset.type === it.type) {
-        const to = hitEl.dataset.in;
-        if (to) onConnect(it.from, to, it.type);
-      }
-      setWire(null);
-    };
-
-    el.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    return () => {
-      cancelLongPress();
-      el.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-    };
-  }, [onMoveNode, onConnect, toWorld, cancelLongPress]);
+  const { interactionRef, pointersRef } = useCanvasGestures({
+    canvasRef,
+    viewRef,
+    longPress,
+    setView,
+    setWire,
+    onMoveNode,
+    onConnect,
+    toWorld,
+    cancelLongPress,
+  });
 
   const onHeaderDown = useCallback(
     (id: string, e: React.PointerEvent) => {
       if (e.button !== 0) return;
       const node = graphRef.current.nodes.find((n) => n.id === id);
       if (!node) return;
-      inter.current = {
+      interactionRef.current = {
         kind: "node",
         id,
         sx: e.clientX,
@@ -532,7 +216,7 @@ export function Canvas({
       const root = e.currentTarget.closest("[data-node-id]");
       if (root instanceof HTMLElement) root.focus();
     },
-    [onBringToFront],
+    [onBringToFront, interactionRef],
   );
 
   const onPortDown = useCallback(
@@ -545,15 +229,15 @@ export function Canvas({
       if (!def.output) return;
       const origin = outPos(node);
       const p = toWorld(e.clientX, e.clientY);
-      inter.current = { kind: "wire", from: id, type: def.output };
+      interactionRef.current = { kind: "wire", from: id, type: def.output };
       setWire({ type: def.output, x1: origin.x, y1: origin.y, x2: p.x, y2: p.y });
     },
-    [toWorld],
+    [toWorld, interactionRef],
   );
 
   const onCanvasDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    inter.current = {
+    interactionRef.current = {
       kind: "pan",
       sx: e.clientX,
       sy: e.clientY,
@@ -607,7 +291,7 @@ export function Canvas({
       onPointerDown={(e) => {
         onCanvasDown(e);
         // A mouse uses right click; two fingers belong to pinch, not a hold.
-        if (e.pointerType !== "mouse" && e.button === 0 && pointers.current.size < 2)
+        if (e.pointerType !== "mouse" && e.button === 0 && pointersRef.current.size < 2)
           startLongPress({ kind: "canvas" }, e.clientX, e.clientY);
       }}
       onWheel={onWheel}

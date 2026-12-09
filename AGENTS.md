@@ -31,17 +31,21 @@ npm run format         # форматирование Prettier по всему �
 src/core/graph/     Чистая модель: types.ts, node-defs.ts (каталог нод),
                     params.ts, graph-ops.ts (иммутабельные операции),
                     geometry.ts, layout.ts, default-graph.ts,
-                    persistence.ts (схема v3 + миграция v2)
+                    graph-validation.ts, persistence.ts (схема v3 + миграция v2)
 src/core/music/     theory.ts (гаммы, MIDI), chords.ts, melody.ts
 src/audio/          engine.ts (Engine + синглтон), types.ts (EnginePort),
-                    nodes/ — по одному файлу на рантайм-ноду + registry.ts
+                    scheduler-clock.ts, runtime-scheduling.ts, nodes/,
+                    organ/ — модели, планирование и построение голоса/эффектов
 src/hooks/          useGraph (состояние графа), useEngineSync (синк с аудио
-                    + дебаунснутая персистентность), useTransport (ПУСК/СТОП)
+                    + дебаунснутая персистентность), useTransport (ПУСК/СТОП),
+                    useMidiLearn (привязки и маршрутизация CC)
 src/components/     Canvas (viewport/драг/кабели), CableLayer, TopBar,
-                    Footer, ErrorBoundary, node/ (NodeView, ParamRow, Scope)
+                    Footer, ErrorBoundary, node/ (NodeView, ParamRow, Scope),
+                    canvas/ (viewport, жесты, клавиатура, меню)
 src/app/App.tsx     Только композиция. Логики здесь быть не должно.
 src/lib/            rng.ts (сидируемый RNG), math.ts, format.ts
 tests/helpers/      fake-audio.ts (фейковый WebAudio + стаб движка)
+docs/architecture.md Границы, проверки и оставшиеся монолиты
 docs/adr/           Архитектурные решения (ADR)
 docs/labs.md        Участие в экосистеме LABS (договорённости, adoption)
 docs/exchange/      Заметки обмена опытом с LABS и proto-2

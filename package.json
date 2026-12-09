@@ -1,28 +1,66 @@
 {
-  "name": "react-vite-tailwind",
+  "name": "organ-lab-proto-1",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build": "vite build && node scripts/build-sw.mjs",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:release": "node --test scripts/release-validate.test.mjs scripts/release-ref-check.test.mjs",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:release && npm run test:coverage && npm run build",
+    "labs:check": "node scripts/labs-sync-check.mjs",
+    "test:browser": "npm run build && node scripts/browser-check.mjs",
+    "test:cross-browser": "npm run build && node scripts/cross-browser-check.mjs",
+    "test:organ-voices": "node scripts/organ-voice-check.mjs",
+    "check:bundle": "npm run build && node scripts/check-bundle.mjs",
+    "stress": "node scripts/stress-check.mjs",
+    "stress:browser": "npm run build && node scripts/stress-check.mjs --browser",
+    "lighthouse": "npm run build && node scripts/lighthouse-check.mjs",
+    "lighthouse:run": "node scripts/lighthouse-check.mjs"
   },
   "dependencies": {
-    "clsx": "2.1.1",
     "react": "19.2.6",
-    "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0"
+    "react-dom": "19.2.6"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@sparticuz/chromium": "158.0.0",
     "@tailwindcss/vite": "4.1.17",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "jsdom": "31.0.1",
+    "lighthouse": "13.7.0",
+    "playwright-core": "1.65.2",
+    "prettier": "3.10.2",
     "tailwindcss": "4.1.17",
+    "terser": "5.51.4",
     "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
     "vite": "7.3.7",
-    "vite-plugin-singlefile": "2.3.0"
+    "vite-plugin-singlefile": "2.3.0",
+    "vitest": "5.1.2"
+  },
+  "description": "ORGANUM ∞ — бесконечная генеративная органная музыка в браузере",
+  "engines": {
+    "node": ">=22"
   }
 }

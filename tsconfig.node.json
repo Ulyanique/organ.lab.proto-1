@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "types": ["node"],
+
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "vite.config.ts",
+    "eslint.config.js",
+    "scripts/labs-sync-check.mjs",
+    "scripts/browser-check.mjs",
+    "scripts/organ-voice-check.mjs",
+    "scripts/cross-browser-check.mjs",
+    "scripts/chromium-nss.mjs",
+    "scripts/check-bundle.mjs",
+    "scripts/stress-check.mjs",
+    "scripts/build-sw.mjs",
+    "scripts/lighthouse-check.mjs",
+    "scripts/release-validate.mjs",
+    "scripts/release-validate.test.mjs",
+    "scripts/release-ref-check.test.mjs",
+    "lighthouse.config.cjs"
+  ]
+}
